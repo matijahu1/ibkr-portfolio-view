@@ -35,6 +35,27 @@ eigenen Rechner. Eine Handelsfunktion existiert nicht; es werden zu keinem
 Zeitpunkt Orders an Interactive Brokers übermittelt oder bestehende Orders
 verändert.
 
+## Mitwirken & Feedback
+
+Dieses Projekt ist ursprünglich als reines Privatprojekt für meinen eigenen
+Bedarf entstanden. Ich stelle den Code jedoch gerne öffentlich zur Verfügung,
+falls andere einen ähnlichen Anwendungsfall haben.
+
+Wenn du Ideen, Verbesserungsvorschläge oder Wünsche hast – oder dich in
+irgendeiner Form am Projekt beteiligen möchtest – freue ich mich über einen
+Austausch über die GitHub Issues oder Pull Requests.
+
+## Haftungsausschluss
+
+Die Nutzung dieser Software erfolgt auf eigene Gefahr. Das Projekt wird ohne
+jegliche Gewährleistung für Richtigkeit, Vollständigkeit oder Aktualität der
+angezeigten Daten bereitgestellt.
+
+Alle dargestellten oder selbst hinterlegten Kennzahlen, Bewertungen und
+Prognosen dienen ausschließlich der persönlichen Dokumentation und stellen
+keine Anlageberatung oder Empfehlung zum Kauf oder Verkauf von Wertpapieren
+dar.
+
 ## Einrichtung
 
 Voraussetzung: Python 3.11 oder neuer sowie eine installierte TWS oder IB Gateway.
