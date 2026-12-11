@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IBKR Portfolio View · Meine Instrumente</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">IBKR PORTFOLIO VIEW</p><h1>IBKR Portfolio View</h1>
+    <p class="muted">Aktuelle Bestände und alle bekannten Instrumente.</p></div>
+    <div class="header-actions">
+      <form action="{{ url_for('refresh') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit">Daten einlesen</button>
+      </form>
+      <a class="button" href="{{ url_for('export_stocks') }}">Aktien exportieren</a>
+    </div>
+  </header>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if snapshot %}
+    <section class="summary" aria-label="Datenstand">
+      <div><span>Konto</span><strong>{{ snapshot.account }}</strong></div>
+      <div><span>Bekannte Instrumente</span><strong>{{ instruments|length }}</strong></div>
+      <div><span>Letzter erfolgreicher Abruf</span><strong>{{ snapshot.fetched_at|localtime }}</strong></div>
+    </section>
+    {% if instruments %}
+    <div class="table-container"><table>
+      <caption>Alle bekannten Instrumente</caption>
+      <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Bestand</th><th scope="col">Einstand je Einheit</th><th scope="col">IBKR-Bewertungskurs</th><th scope="col">Positionswert</th><th scope="col">Währung</th></tr></thead>
+      <tbody>{% for instrument in instruments %}<tr>
+        <td><a href="{{ url_for('instrument_detail', contract_id=instrument.contract_id) }}"><strong>{{ instrument.name }}</strong></a><small>{{ instrument.symbol }}</small></td>
+        <td>{{ {'STK': 'Aktie', 'OPT': 'Option'}.get(instrument.security_type, instrument.security_type) }}
+          {% if instrument.expiry %}<small>{{ instrument.expiry }} · {{ instrument.right }} · {{ instrument.strike|number }}<br>Multiplikator {{ instrument.multiplier|number }}</small>{% endif %}</td>
+        {% if instrument.average_cost is not none %}
+        <td class="numeric {% if instrument.current_quantity < 0 %}short{% endif %}">{{ instrument.current_quantity|number }}</td>
+        {% else %}
+        <td class="numeric">0<small>Nicht im aktuellen Bestand · Bestand 0</small></td>
+        {% endif %}
+        <td class="numeric">{{ instrument.average_cost|number }}</td>
+        <td class="numeric">{{ instrument.market_price|number }}</td>
+        <td class="numeric">{{ instrument.market_value|number }}</td><td>{{ instrument.currency }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<section class="empty"><h2>Keine Instrumente gespeichert</h2><p>Lies zuerst den Bestand von IBKR ein.</p></section>{% endif %}
+    <p class="note">Werte in der jeweiligen Originalwährung. Optionsbestände zählen Kontrakte, Einstand und Kurs beziehen sich auf die Einheit vor Anwendung des Multiplikators. Bewertungskurse stammen aus der IBKR-Kontobewertung; ihr Kurszeitpunkt wird nicht separat geliefert. Fehlende Werte erscheinen als „—“.</p>
+  {% else %}
+    <section class="empty"><h2>Dein erster Überblick beginnt hier.</h2>
+    <p>Starte TWS oder IB Gateway, melde dich an und klicke auf „Daten einlesen“.</p>
+    <p>Noch keine Bestände gespeichert.</p></section>
+  {% endif %}
+  <footer>Lokal gespeichert · Aktualisierung auf Knopfdruck</footer>
+</main>
+</body>
+</html>

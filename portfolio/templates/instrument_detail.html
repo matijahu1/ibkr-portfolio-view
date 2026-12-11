@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ instrument.name }} · Portfolio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <p><a href="{{ url_for('index') }}">← Zur Übersicht</a></p>
+  <header class="detail-header">
+    <div>
+      <p class="eyebrow">INSTRUMENT · {{ instrument.contract_id }}</p>
+      <h1>{{ instrument.name }}</h1>
+      <p class="muted">{{ instrument.symbol }} · {{ {'STK': 'Aktie', 'OPT': 'Option'}.get(instrument.security_type, instrument.security_type) }} · {{ instrument.currency }}
+        {% if instrument.expiry %} · {{ instrument.expiry }} · {{ instrument.right }} · Strike {{ instrument.strike }}{% endif %}
+      </p>
+      {% if instrument.current_quantity != 0 %}
+      <p class="status">Aktueller Bestand: {{ instrument.current_quantity }}</p>
+      {% else %}
+      <p class="status">Nicht im aktuellen Bestand</p>
+      {% endif %}
+    </div>
+  </header>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if success %}<p class="success" role="status">Deine Bewertung wurde gespeichert.</p>{% endif %}
+  <section class="assessment">
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <div class="earnings-date">
+        <label for="earnings_date">Earnings (Datum)</label>
+        <input id="earnings_date" name="earnings_date" type="date" value="{{ form_data.earnings_date }}">
+      </div>
+
+      <fieldset class="stability-grid">
+        <legend>Stabilität (0 bis 1)</legend>
+        <div class="stability-earnings">
+          <label for="stability_earnings">Gewinnstabilität</label>
+          <input id="stability_earnings" name="stability_earnings" type="text" inputmode="decimal" value="{{ form_data.stability_earnings }}">
+        </div>
+        <div class="stability-kxv">
+          <div class="stability-item">
+            <label for="stability_reported_earnings">KGV-Stabilität (KGV Bil.)</label>
+            <input id="stability_reported_earnings" name="stability_reported_earnings" type="text" inputmode="decimal" value="{{ form_data.stability_reported_earnings }}">
+          </div>
+          <div class="stability-item">
+            <label for="stability_adjusted_earnings">KbGV-Stabilität (KGV Ber.)</label>
+            <input id="stability_adjusted_earnings" name="stability_adjusted_earnings" type="text" inputmode="decimal" value="{{ form_data.stability_adjusted_earnings }}">
+          </div>
+          <div class="stability-item">
+            <label for="stability_operating_cash_flow">KCV-Stabilität (KCV)</label>
+            <input id="stability_operating_cash_flow" name="stability_operating_cash_flow" type="text" inputmode="decimal" value="{{ form_data.stability_operating_cash_flow }}">
+          </div>
+        </div>
+        <p class="help">Werte zwischen 0 und 1; Dezimalpunkt oder Dezimalkomma ist möglich.</p>
+      </fieldset>
+
+      <label for="most_reliable_metric">Kennzahl meiner Wahl</label>
+      <select id="most_reliable_metric" name="most_reliable_metric">
+        <option value="">Keine Auswahl</option>
+        {% for value, label in metric_labels.items() %}
+        <option value="{{ value }}" {% if form_data.most_reliable_metric == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+
+      <fieldset class="kxv-grid">
+        <legend>Mein KxV je Kennzahl</legend>
+        <div class="kxv-headings"><span>Kennzahl</span><span>Kauf</span><span>Verkauf</span></div>
+        <label for="my_kxv_reported_earnings_buy">Bilanzierter Gewinn</label>
+        <input id="my_kxv_reported_earnings_buy" name="my_kxv_reported_earnings_buy" type="text" inputmode="decimal" aria-label="KxV bilanzierter Gewinn, Kauf" value="{{ form_data.my_kxv_reported_earnings_buy }}">
+        <input id="my_kxv_reported_earnings_sell" name="my_kxv_reported_earnings_sell" type="text" inputmode="decimal" aria-label="KxV bilanzierter Gewinn, Verkauf" value="{{ form_data.my_kxv_reported_earnings_sell }}">
+        <label for="my_kxv_adjusted_earnings_buy">Bereinigter Gewinn</label>
+        <input id="my_kxv_adjusted_earnings_buy" name="my_kxv_adjusted_earnings_buy" type="text" inputmode="decimal" aria-label="KxV bereinigter Gewinn, Kauf" value="{{ form_data.my_kxv_adjusted_earnings_buy }}">
+        <input id="my_kxv_adjusted_earnings_sell" name="my_kxv_adjusted_earnings_sell" type="text" inputmode="decimal" aria-label="KxV bereinigter Gewinn, Verkauf" value="{{ form_data.my_kxv_adjusted_earnings_sell }}">
+        <label for="my_kxv_operating_cash_flow_buy">Operativer Cash-Flow</label>
+        <input id="my_kxv_operating_cash_flow_buy" name="my_kxv_operating_cash_flow_buy" type="text" inputmode="decimal" aria-label="KxV operativer Cash-Flow, Kauf" value="{{ form_data.my_kxv_operating_cash_flow_buy }}">
+        <input id="my_kxv_operating_cash_flow_sell" name="my_kxv_operating_cash_flow_sell" type="text" inputmode="decimal" aria-label="KxV operativer Cash-Flow, Verkauf" value="{{ form_data.my_kxv_operating_cash_flow_sell }}">
+        <p class="help">Dezimalpunkt oder Dezimalkomma ist möglich.</p>
+      </fieldset>
+
+      <fieldset class="net-margin-grid">
+        <legend>Netto-Marge</legend>
+        <div class="net-margin-item">
+          <label for="current_net_margin">Aktuelle Netto-Marge</label>
+          <div class="input-suffix">
+            <input id="current_net_margin" name="current_net_margin" type="text" inputmode="decimal" value="{{ form_data.current_net_margin }}">
+            <span>%</span>
+          </div>
+        </div>
+        <div class="net-margin-item">
+          <label for="next_net_margin">Nächste Netto-Marge</label>
+          <div class="input-suffix">
+            <input id="next_net_margin" name="next_net_margin" type="text" inputmode="decimal" value="{{ form_data.next_net_margin }}">
+            <span>%</span>
+          </div>
+        </div>
+        <p class="help">Prozentzahl ohne %-Zeichen eingeben; Dezimalpunkt oder Dezimalkomma ist möglich.</p>
+      </fieldset>
+
+      <h2>Meine Bewertung</h2>
+      <label for="my_assessment_and_forecast">Meine Bewertung, Prognose und Plan</label>
+      <textarea id="my_assessment_and_forecast" name="my_assessment_and_forecast" rows="8">{{ form_data.my_assessment_and_forecast }}</textarea>
+
+      <label for="remarks">Bemerkungen</label>
+      <textarea id="remarks" name="remarks" rows="5">{{ form_data.remarks }}</textarea>
+      <button type="submit">Bewertung speichern</button>
+      {% if instrument.update_timestamp %}
+      <p class="muted assessment-status">Zuletzt geändert: {{ instrument.update_timestamp|localtime }}</p>
+      {% else %}
+      <p class="muted assessment-status">Noch nicht gespeichert.</p>
+      {% endif %}
+    </form>
+  </section>
+  <footer>Lokal gespeichert · Änderungen werden mit UTC-Zeitstempel versehen</footer>
+</main>
+</body>
+</html>
