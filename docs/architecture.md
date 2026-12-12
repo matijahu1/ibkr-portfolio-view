@@ -78,8 +78,9 @@ Open orders tab → GET /orders (persisted open orders and instruments)
   valuation fields are stored as `NULL` rather than fabricated.
 - **Atomicity & Failure Isolation:** Every instrument detail request has a
   timeout (total refresh time scales with portfolio size). Any timeout or error
-  aborts the refresh before database writes occur, leaving the prior snapshot
-  intact.
+  while reading positions aborts the refresh before database writes occur,
+  leaving the prior snapshot intact (see *Partial Open-Order Failure* for the
+  only exception).
 - **Empty Portfolios:** Snapshot metadata distinguishes a valid empty
   portfolio import from a state where no import has ever occurred.
   `open_orders_state` does the same for open orders.
