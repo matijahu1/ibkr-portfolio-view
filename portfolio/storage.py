@@ -29,6 +29,17 @@ def _open_order_fields(row: sqlite3.Row) -> dict:
     return fields
 
 
+def _instrument_with_position_fields(row: sqlite3.Row) -> dict:
+    """Convert an instrument row joined with optional position values."""
+    instrument = dict(row)
+    instrument["current_quantity"] = Decimal(instrument["current_quantity"] or "0")
+    for field in ("strike", "multiplier"):
+        instrument[field] = Decimal(instrument[field])
+    for field in ("average_cost", "market_price", "market_value"):
+        instrument[field] = _optional_decimal(instrument[field])
+    return instrument
+
+
 class SQLiteRepository:
     def __init__(self, path: Path):
         self.path = path
@@ -49,6 +60,7 @@ class SQLiteRepository:
                     name TEXT NOT NULL, symbol TEXT NOT NULL,
                     security_type TEXT NOT NULL, currency TEXT NOT NULL,
                     isin TEXT,
+                    underlying_contract_id INTEGER,
                     expiry TEXT NOT NULL, right TEXT NOT NULL,
                     strike TEXT NOT NULL, multiplier TEXT NOT NULL,
                     last_updated_at TEXT NOT NULL
@@ -113,6 +125,14 @@ class SQLiteRepository:
             }
             if "isin" not in instrument_columns:
                 connection.execute("ALTER TABLE instruments ADD COLUMN isin TEXT")
+            if "underlying_contract_id" not in instrument_columns:
+                connection.execute(
+                    "ALTER TABLE instruments ADD COLUMN underlying_contract_id INTEGER"
+                )
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS instruments_underlying_contract_id
+                ON instruments (underlying_contract_id)
+            """)
             kxv_column_renames = {
                 "kxv_reported_earnings": "my_kxv_reported_earnings_buy",
                 "kxv_adjusted_earnings": "my_kxv_adjusted_earnings_buy",
@@ -222,14 +242,19 @@ class SQLiteRepository:
             connection.execute("""
                 INSERT INTO instruments (
                     contract_id, name, symbol, security_type, currency,
-                    isin, expiry, right, strike, multiplier, last_updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    isin, underlying_contract_id, expiry, right, strike,
+                    multiplier, last_updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(contract_id) DO UPDATE SET
                     name = excluded.name,
                     symbol = excluded.symbol,
                     security_type = excluded.security_type,
                     currency = excluded.currency,
                     isin = COALESCE(excluded.isin, instruments.isin),
+                    underlying_contract_id = COALESCE(
+                        excluded.underlying_contract_id,
+                        instruments.underlying_contract_id
+                    ),
                     expiry = excluded.expiry,
                     right = excluded.right,
                     strike = excluded.strike,
@@ -238,7 +263,8 @@ class SQLiteRepository:
             """, (
                 instrument.contract_id, instrument.name, instrument.symbol,
                 instrument.security_type, instrument.currency, instrument.isin,
-                instrument.expiry, instrument.right, str(instrument.strike),
+                instrument.underlying_contract_id, instrument.expiry,
+                instrument.right, str(instrument.strike),
                 str(instrument.multiplier), snapshot.fetched_at,
             ))
 
@@ -339,6 +365,25 @@ class SQLiteRepository:
         return OpenOrders(state["fetched_at"], orders, state["skipped_combo_orders"])
 
     def list_open_orders(self) -> list[dict]:
+        return self._query_open_orders("""
+            ORDER BY lower(instruments.name), instruments.symbol,
+                     instruments.expiry, instruments.right, instruments.strike,
+                     open_orders.action, open_orders.perm_id
+        """)
+
+    def list_open_orders_for_underlying(self, contract_id: int) -> list[dict]:
+        """Open orders on the instrument itself and on options it underlies."""
+        return self._query_open_orders("""
+            WHERE instruments.contract_id = :contract_id
+               OR instruments.underlying_contract_id = :contract_id
+            ORDER BY instruments.contract_id != :contract_id,
+                     instruments.expiry, instruments.right,
+                     CAST(instruments.strike AS REAL),
+                     open_orders.action, open_orders.perm_id
+        """, {"contract_id": contract_id})
+
+    def _query_open_orders(self, filter_and_order: str,
+                           parameters: dict | None = None) -> list[dict]:
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT open_orders.*, instruments.name, instruments.symbol,
@@ -347,10 +392,7 @@ class SQLiteRepository:
                        instruments.strike, instruments.multiplier
                 FROM open_orders
                 JOIN instruments USING (contract_id)
-                ORDER BY lower(instruments.name), instruments.symbol,
-                         instruments.expiry, instruments.right, instruments.strike,
-                         open_orders.action, open_orders.perm_id
-            """)
+            """ + filter_and_order, parameters or {})
             orders = []
             for row in rows:
                 order = _open_order_fields(row)
@@ -358,6 +400,24 @@ class SQLiteRepository:
                 order["multiplier"] = Decimal(order["multiplier"])
                 orders.append(order)
             return orders
+
+    def list_option_positions(self, underlying_contract_id: int) -> list[dict]:
+        """Current option positions whose underlying is the given instrument."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT instruments.*,
+                       positions.quantity AS current_quantity,
+                       positions.average_cost,
+                       positions.market_price,
+                       positions.market_value
+                FROM positions
+                JOIN instruments USING (contract_id)
+                WHERE instruments.underlying_contract_id = ?
+                  AND instruments.security_type = 'OPT'
+                ORDER BY instruments.expiry, instruments.right,
+                         CAST(instruments.strike AS REAL), instruments.contract_id
+            """, (underlying_contract_id,))
+            return [_instrument_with_position_fields(row) for row in rows]
 
     def list_instruments(self) -> list[dict]:
         with self._connect() as connection:
@@ -372,24 +432,7 @@ class SQLiteRepository:
                 ORDER BY lower(instruments.name), instruments.symbol,
                          instruments.expiry, instruments.right, instruments.strike
             """)
-            instruments = []
-            for row in rows:
-                instrument = dict(row)
-                instrument["current_quantity"] = (
-                    Decimal(instrument["current_quantity"])
-                    if instrument["current_quantity"] is not None
-                    else Decimal("0")
-                )
-                for field in ("strike", "multiplier"):
-                    instrument[field] = Decimal(instrument[field])
-                for field in ("average_cost", "market_price", "market_value"):
-                    instrument[field] = (
-                        Decimal(instrument[field])
-                        if instrument[field] is not None
-                        else None
-                    )
-                instruments.append(instrument)
-            return instruments
+            return [_instrument_with_position_fields(row) for row in rows]
 
     def list_stock_positions_for_export(self) -> list[dict]:
         with self._connect() as connection:

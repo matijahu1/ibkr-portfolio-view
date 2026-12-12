@@ -23,6 +23,15 @@ def instrument(contract_id=1, name="Apple", symbol="AAPL", security_type="STK",
     )
 
 
+def option(contract_id, underlying_contract_id, *, name="Apple", symbol="AAPL",
+           expiry="20270115", right="C", strike="200"):
+    return Instrument(
+        contract_id, name, symbol, "OPT", "USD",
+        expiry=expiry, right=right, strike=Decimal(strike),
+        multiplier=Decimal("100"), underlying_contract_id=underlying_contract_id,
+    )
+
+
 def position(contract_id=1, quantity="10"):
     return Position(contract_id, Decimal(quantity), Decimal("150"))
 
@@ -219,7 +228,71 @@ class SnapshotTests(unittest.TestCase):
                 "SELECT contract_id, isin FROM instruments WHERE contract_id = 1"
             ).fetchone()
         self.assertIn("isin", columns)
+        self.assertIn("underlying_contract_id", columns)
         self.assertEqual(instrument, (1, None))
+
+    def test_underlying_contract_id_is_saved_and_kept_when_missing(self):
+        self.repository.replace(snapshot(
+            position(2, "-1"), instruments=(option(2, 1),),
+        ))
+        self.repository.replace(snapshot(
+            position(2, "-1"), instruments=(option(2, None),),
+        ))
+        loaded = {i.contract_id: i for i in self.repository.load().instruments}
+        self.assertEqual(loaded[2].underlying_contract_id, 1)
+
+    def test_option_positions_are_listed_for_their_underlying(self):
+        self.repository.replace(snapshot(
+            position(1), position(3, "-2"), position(2, "1.5"), position(5),
+            instruments=(
+                instrument(),
+                option(2, 1, expiry="20270115", right="P", strike="150.5"),
+                option(3, 1, expiry="20261218"),
+                option(4, 1),
+                option(5, 9, name="Other"),
+            ),
+        ))
+        rows = self.repository.list_option_positions(1)
+        self.assertEqual([row["contract_id"] for row in rows], [3, 2])
+        self.repository.replace(snapshot(
+            position(6), position(7),
+            instruments=(option(6, 1, strike="100"), option(7, 1, strike="95")),
+        ))
+        self.assertEqual(
+            [row["contract_id"] for row in self.repository.list_option_positions(1)],
+            [7, 6],
+        )
+        self.assertEqual(rows[0]["current_quantity"], Decimal("-2"))
+        self.assertEqual(rows[1]["current_quantity"], Decimal("1.5"))
+        self.assertEqual(rows[1]["strike"], Decimal("150.5"))
+        self.assertEqual(rows[1]["multiplier"], Decimal("100"))
+        self.assertEqual(rows[1]["average_cost"], Decimal("150"))
+        self.assertEqual(self.repository.list_option_positions(2), [])
+
+    def test_open_orders_are_listed_for_stock_and_its_options(self):
+        self.repository.replace(snapshot(
+            position(1),
+            instruments=(
+                instrument(),
+                instrument(5, name="Microsoft", symbol="MSFT"),
+                option(2, 1),
+                option(3, 5, name="Microsoft", symbol="MSFT"),
+            ),
+            orders=(
+                open_order(1001, 2, limit_price="4.2"),
+                open_order(1002, 1, limit_price="199.123456789"),
+                open_order(1003, 5),
+                open_order(1004, 3),
+            ),
+        ))
+        rows = self.repository.list_open_orders_for_underlying(1)
+        self.assertEqual([row["perm_id"] for row in rows], [1002, 1001])
+        self.assertEqual(rows[0]["limit_price"], Decimal("199.123456789"))
+        self.assertEqual(rows[1]["security_type"], "OPT")
+        self.assertEqual(
+            [row["perm_id"] for row in self.repository.list_open_orders()],
+            [1002, 1001, 1003, 1004],
+        )
 
     def test_existing_positions_are_backfilled_into_instruments(self):
         self.repository.replace(snapshot(position()))

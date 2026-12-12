@@ -5,6 +5,8 @@
 - **`domain.py`**: Immutable, broker-independent value objects representing
   instruments, positions, open orders, and portfolio snapshots. Instrument
   metadata, position values, and open orders are separate models.
+  `Instrument.underlying_contract_id` links options to their underlying
+  instrument (`None` for all other security types).
   `Snapshot.open_orders` is `None` when open orders could not be retrieved.
 - **`service.py`**: Coordinates the refresh use case via narrow source and
   repository protocols without depending on IBKR or SQLite details.
@@ -12,7 +14,9 @@
   `asyncio` session via `ib_async`. Enforces read-only mode, positive client
   IDs, per-instrument request timeouts, and explicit synchronization checks.
   Reads optional ISIN identifiers from contract details. Always disconnects on
-  exit, including on mapping or timeout errors. After positions are complete,
+  exit, including on mapping or timeout errors. For options, the underlying
+  contract ID is read from `underConId` in the contract details (`0` maps to
+  `None`). After positions are complete,
   reads open orders of all clients via `reqAllOpenOrders` (never
   `reqAutoOpenOrders`, so no orders are bound) within the same connection.
   Contract details are requested once per contract and also resolve
@@ -23,8 +27,11 @@
   order-only instruments, so the complete positions can still be saved.
 - **`storage.py`**: SQLite persistence adapter. Replaces snapshot metadata and
   all current positions atomically within a single transaction. Upserts IBKR
-  instrument metadata, including an optional ISIN, into `instruments`, retaining
-  instruments even after they are no longer held. Stores user-entered
+  instrument metadata, including an optional ISIN and the optional
+  `underlying_contract_id` (indexed, intentionally without a foreign key since
+  the underlying need not be a known instrument), into `instruments`, retaining
+  instruments even after they are no longer held. A missing ISIN or underlying
+  in a later refresh does not erase a stored value. Stores user-entered
   valuations and notes separately in `instrument_assessments`, keyed by
   contract ID so snapshot replacements do not overwrite them. The six personal
   KxV values distinguish buy and sell targets; old KxV values migrate to the
@@ -47,7 +54,10 @@
   rejects concurrent refresh requests (designed for a single local server process).
   The overview is led by `instruments`; it joins current positions and renders
   a quantity of `0` for instruments without a position row.
-  `GET /orders` lists open orders joined with `instruments`. Both pages share
+  `GET /orders` lists open orders joined with `instruments`. Detail pages of
+  stocks additionally list current option positions whose underlying is the
+  stock, and open orders on the stock or on such options, including the shared
+  open-order status (not retrieved, outdated, skipped combo orders). Both pages share
   `base.html` with one refresh button and tab navigation; the refresh redirect
   target comes from a fixed allow-list. A warning shows both timestamps when the
   stored open orders are older than the positions.
@@ -66,6 +76,9 @@ Browser POST (CSRF-validated)
 
 Overview link → Instrument detail (persisted instrument and assessment)
   → CSRF-validated POST → Save assessment with UTC update timestamp
+
+Stock detail → option positions (instruments.underlying_contract_id)
+  + open orders on the stock and its options (persisted data only)
 
 Overview export link → CSV of current STK positions and instrument fields
 
@@ -95,8 +108,9 @@ Open orders tab → GET /orders (persisted open orders and instruments)
   tables keyed by stable broker event IDs.
 - **Migrations:** Creation of `instruments` backfills existing contract data
   from legacy `positions` rows. The legacy position metadata columns are
-  removed from `positions` after instrument backfill. The optional `isin` column is added to existing
-  `instruments` tables. `update_timestamp`, stability values, and `earnings_date`
+  removed from `positions` after instrument backfill. The optional `isin` and
+  `underlying_contract_id` columns are added to existing `instruments` tables;
+  existing options receive their underlying with the next successful refresh. `update_timestamp`, stability values, and `earnings_date`
   are added to existing `instrument_assessments` tables as needed. Existing
   KxV columns are renamed to the new buy columns, and sell columns and net
   margin columns are added. `open_orders` and `open_orders_state` are created
@@ -122,6 +136,9 @@ by automated unit/integration tests covering:
 - Open-order mapping, unset prices, combo and foreign-account filtering,
   order-only instruments, single contract-detail request per contract, and
   partial failure keeping positions
+- Option underlying mapping from contract details, retention of stored
+  underlyings, option positions and open orders per underlying, and their
+  rendering on stock detail pages (including empty and outdated states)
 - Open-order replacement, empty order lists, retention when not retrieved,
   rollback, sorting, `/orders` rendering, refresh redirect allow-list, and
   outdated-order warning

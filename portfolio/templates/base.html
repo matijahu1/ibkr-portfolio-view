@@ -1,4 +1,4 @@
-<!doctype html>
+{% from "macros.html" import outdated_open_orders_warning %}<!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
@@ -33,8 +33,7 @@
     {% if open_orders is none %}
     <p class="warning" role="status">Offene Orders wurden noch nicht abgerufen. Klicke auf „Daten aktualisieren“, um sie einzulesen.</p>
     {% elif open_orders_outdated %}
-    <p class="warning" role="status">Offene Orders konnten bei der letzten Aktualisierung nicht abgerufen werden; die Bestände sind aktuell. Angezeigt wird der zuletzt gespeicherte Stand der offenen Orders. Details stehen im Terminal.<br>
-      Stand der Bestände: {{ snapshot.fetched_at|localtime }} · Stand der offenen Orders: {{ open_orders.fetched_at|localtime }}</p>
+    {{ outdated_open_orders_warning(snapshot, open_orders) }}
     {% endif %}
     {% block content %}{% endblock %}
   {% else %}

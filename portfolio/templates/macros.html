@@ -3,3 +3,43 @@
 <td>{{ {'STK': 'Aktie', 'OPT': 'Option'}.get(item.security_type, item.security_type) }}
   {% if item.expiry %}<small>{{ item.expiry }} · {{ item.right }} · {{ item.strike|number }}<br>Multiplikator {{ item.multiplier|number }}</small>{% endif %}</td>
 {%- endmacro %}
+
+{% macro position_cells(item) -%}
+{% if item.average_cost is not none %}
+<td class="numeric {% if item.current_quantity < 0 %}short{% endif %}">{{ item.current_quantity|number }}</td>
+{% else %}
+<td class="numeric">0<small>Nicht im aktuellen Bestand · Bestand 0</small></td>
+{% endif %}
+<td class="numeric">{{ item.average_cost|number }}</td>
+<td class="numeric">{{ item.market_price|number }}</td>
+<td class="numeric">{{ item.market_value|number }}</td><td>{{ item.currency }}</td>
+{%- endmacro %}
+
+{% macro order_table(orders, labels, caption) -%}
+<div class="table-container"><table>
+  <caption>{{ caption }}</caption>
+  <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Richtung</th><th scope="col">Menge</th><th scope="col">Ordertyp</th><th scope="col">Limit</th><th scope="col">Stopp / Trigger</th><th scope="col">Gültigkeit</th><th scope="col">Status</th><th scope="col">Währung</th></tr></thead>
+  <tbody>{% for order in orders %}<tr>
+    {{ instrument_cells(order) }}
+    <td class="{% if order.action == 'SELL' %}short{% endif %}">{{ labels.action.get(order.action, order.action) }}</td>
+    <td class="numeric">{{ order.total_quantity|number }}{% if order.remaining_quantity != order.total_quantity %}<small>davon offen {{ order.remaining_quantity|number }}</small>{% endif %}</td>
+    <td>{{ labels.order_type.get(order.order_type, order.order_type) }}</td>
+    <td class="numeric">{{ order.limit_price|number }}</td>
+    <td class="numeric">{{ order.aux_price|number }}</td>
+    <td>{% if order.time_in_force == 'GTD' and order.good_till_date %}Bis {{ order.good_till_date|ibkr_date }}{% else %}{{ labels.time_in_force.get(order.time_in_force, order.time_in_force) }}{% endif %}</td>
+    <td>{{ labels.status.get(order.status, order.status) }}</td>
+    <td>{{ order.currency }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{%- endmacro %}
+
+{% macro skipped_combo_orders_note(open_orders) -%}
+{% if open_orders and open_orders.skipped_combo_orders %}
+<p class="warning" role="status">{{ open_orders.skipped_combo_orders }} Kombi-Orders (z. B. Options-Spreads) werden in dieser Ansicht nicht angezeigt.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro outdated_open_orders_warning(snapshot, open_orders) -%}
+<p class="warning" role="status">Offene Orders konnten bei der letzten Aktualisierung nicht abgerufen werden; die Bestände sind aktuell. Angezeigt wird der zuletzt gespeicherte Stand der offenen Orders. Details stehen im Terminal.<br>
+  Stand der Bestände: {{ snapshot.fetched_at|localtime }} · Stand der offenen Orders: {{ open_orders.fetched_at|localtime }}</p>
+{%- endmacro %}
