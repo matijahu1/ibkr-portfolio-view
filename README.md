@@ -9,6 +9,11 @@ geändert.
 
 * **Portfolio-Übersicht:** Liest den aktuellen Bestand aus Interactive
   Brokers ein und stellt Aktien sowie Optionen übersichtlich dar.
+* **Offene Orders:** Derselbe Klick auf *„Daten aktualisieren“* liest auch alle
+  offenen Orders des Kontos ein – auch solche, die direkt in TWS angelegt
+  wurden. Sie erscheinen im eigenen Reiter *„Offene Orders“* mit Richtung,
+  Menge, Ordertyp, Limit- und Stopppreis, Gültigkeit und Status. Die Ansicht ist
+  rein lesend.
 * **Historische Instrumente:** Alle bekannten Wertpapiere – auch bereits
   verkaufte Positionen – bleiben in der Übersicht erhalten und verlinkt.
   Aktuell nicht gehaltene Titel werden mit einem Bestand von `0` geführt.
@@ -123,13 +128,15 @@ python -m portfolio.web
 IB_PORT=7496 python -m portfolio.web
 ```
 
-Dann im Browser **http://127.0.0.1:8000** öffnen und **Daten einlesen** drücken.
+Dann im Browser **http://127.0.0.1:8000** öffnen und **Daten aktualisieren** drücken.
 Im vorhandenen `venv` geht der Start ohne Aktivierung mit:
 
 ```powershell
 .\venv\Scripts\python.exe -m portfolio.web
 ```
 
+Ein Klick liest nacheinander den Bestand und die offenen Orders ein. Über die
+Reiter **Bestände** und **Offene Orders** wechselt man zwischen beiden Listen.
 Der Abruf wartet auf vollständige Antworten und kann bei vielen Instrumenten etwas
 dauern. Nicht mehrfach klicken. Bei Fehlern erscheint eine Meldung; technische
 Details stehen im Terminal. Gespeicherte Daten können auch ohne IBKR-Verbindung
@@ -167,7 +174,16 @@ Der Flask-Entwicklungsserver ist für diese lokale erste Version vorgesehen.
   können vom Abrufzeitpunkt abweichen. Fehlende Werte erscheinen als „—“.
 - Alphabetische Sortierung verwendet die von IBKR gelieferten Instrumentnamen;
   fehlt ein Name, wird das Symbol verwendet.
-- Historie, Trades, Orders und Dividenden folgen später.
+- Offene Orders werden bei jedem erfolgreichen Abruf vollständig ersetzt; eine
+  leere Liste von IBKR leert die Ansicht. Schlägt nur der Abruf der offenen Orders
+  fehl, wird der Bestand trotzdem gespeichert und die offenen Orders behalten den
+  vorherigen Stand. Ein Hinweis zeigt dann beide Zeitpunkte an.
+- Instrumente, die nur in einer offenen Order vorkommen, werden in die Liste der
+  bekannten Instrumente aufgenommen und erscheinen unter *Bestände* mit Bestand `0`.
+- Kombi-Orders (z. B. Options-Spreads) werden nicht angezeigt; ihre Anzahl wird
+  als Hinweis genannt. Orders anderer Konten werden ignoriert.
+- Unbelegte oder mit `0` gemeldete Limit- und Stopppreise erscheinen als „—“.
+- Historie, ausgeführte Trades und Dividenden folgen später.
 
 Die Datenbank enthält persönliche Kontodaten und ist von Git ausgeschlossen.
 Für eine Sicherung die Anwendung beenden und `data/portfolio.sqlite3` kopieren.

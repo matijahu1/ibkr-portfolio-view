@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IBKR Portfolio View · {% block title %}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">IBKR PORTFOLIO VIEW</p><h1>IBKR Portfolio View</h1>
+    <p class="muted">Bestände, offene Orders und alle bekannten Instrumente.</p></div>
+    <div class="header-actions">
+      <form action="{{ url_for('refresh') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <input type="hidden" name="return_to" value="{{ active_tab }}">
+        <button type="submit">Daten aktualisieren</button>
+      </form>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="Ansichten">
+    <a href="{{ url_for('index') }}"{% if active_tab == 'positions' %} aria-current="page"{% endif %}>Bestände</a>
+    <a href="{{ url_for('open_orders') }}"{% if active_tab == 'open_orders' %} aria-current="page"{% endif %}>Offene Orders{% if open_orders %} ({{ open_orders.orders|length }}){% endif %}</a>
+  </nav>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if snapshot %}
+    <section class="summary" aria-label="Datenstand">
+      <div><span>Konto</span><strong>{{ snapshot.account }}</strong></div>
+      <div><span>Letzte Aktualisierung</span><strong>{{ snapshot.fetched_at|localtime }}</strong></div>
+      {% block summary %}{% endblock %}
+    </section>
+    {% if open_orders is none %}
+    <p class="warning" role="status">Offene Orders wurden noch nicht abgerufen. Klicke auf „Daten aktualisieren“, um sie einzulesen.</p>
+    {% elif open_orders_outdated %}
+    <p class="warning" role="status">Offene Orders konnten bei der letzten Aktualisierung nicht abgerufen werden; die Bestände sind aktuell. Angezeigt wird der zuletzt gespeicherte Stand der offenen Orders. Details stehen im Terminal.<br>
+      Stand der Bestände: {{ snapshot.fetched_at|localtime }} · Stand der offenen Orders: {{ open_orders.fetched_at|localtime }}</p>
+    {% endif %}
+    {% block content %}{% endblock %}
+  {% else %}
+    <section class="empty"><h2>Dein erster Überblick beginnt hier.</h2>
+    <p>Starte TWS oder IB Gateway, melde dich an und klicke auf „Daten aktualisieren“.</p>
+    <p>Noch keine Bestände und offenen Orders gespeichert.</p></section>
+  {% endif %}
+  <footer>Lokal gespeichert · Aktualisierung auf Knopfdruck</footer>
+</main>
+</body>
+</html>

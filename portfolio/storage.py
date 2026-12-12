@@ -6,7 +6,27 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from .domain import Instrument, Position, Snapshot
+from .domain import Instrument, OpenOrder, OpenOrders, Position, Snapshot
+
+OPEN_ORDER_DECIMAL_FIELDS = ("total_quantity", "filled_quantity", "remaining_quantity")
+OPEN_ORDER_PRICE_FIELDS = ("limit_price", "aux_price")
+
+
+def _optional_text(value: Decimal | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _optional_decimal(value: str | None) -> Decimal | None:
+    return Decimal(value) if value is not None else None
+
+
+def _open_order_fields(row: sqlite3.Row) -> dict:
+    fields = dict(row)
+    for key in OPEN_ORDER_DECIMAL_FIELDS:
+        fields[key] = Decimal(fields[key])
+    for key in OPEN_ORDER_PRICE_FIELDS:
+        fields[key] = _optional_decimal(fields[key])
+    return fields
 
 
 class SQLiteRepository:
@@ -59,6 +79,26 @@ class SQLiteRepository:
                     stability_adjusted_earnings TEXT,
                     stability_operating_cash_flow TEXT,
                     earnings_date TEXT
+                );
+                CREATE TABLE IF NOT EXISTS open_orders_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    fetched_at TEXT NOT NULL,
+                    skipped_combo_orders INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS open_orders (
+                    perm_id INTEGER PRIMARY KEY,
+                    order_id INTEGER NOT NULL,
+                    contract_id INTEGER NOT NULL
+                        REFERENCES instruments(contract_id),
+                    action TEXT NOT NULL,
+                    total_quantity TEXT NOT NULL,
+                    filled_quantity TEXT NOT NULL,
+                    remaining_quantity TEXT NOT NULL,
+                    order_type TEXT NOT NULL,
+                    limit_price TEXT, aux_price TEXT,
+                    time_in_force TEXT NOT NULL,
+                    good_till_date TEXT NOT NULL,
+                    status TEXT NOT NULL
                 );
             """)
             assessment_columns = {
@@ -163,50 +203,84 @@ class SQLiteRepository:
             connection.close()
 
     def replace(self, snapshot: Snapshot) -> None:
+        """Replace positions, and open orders if retrieved, in one transaction."""
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             previous = connection.execute("SELECT account FROM snapshot").fetchone()
             if previous and previous["account"] != snapshot.account:
                 raise ValueError("The account differs from the saved account.")
-            connection.execute("DELETE FROM positions")
-            for instrument in snapshot.instruments:
-                connection.execute("""
-                    INSERT INTO instruments (
-                        contract_id, name, symbol, security_type, currency,
-                        isin, expiry, right, strike, multiplier, last_updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(contract_id) DO UPDATE SET
-                        name = excluded.name,
-                        symbol = excluded.symbol,
-                        security_type = excluded.security_type,
-                        currency = excluded.currency,
-                        isin = COALESCE(excluded.isin, instruments.isin),
-                        expiry = excluded.expiry,
-                        right = excluded.right,
-                        strike = excluded.strike,
-                        multiplier = excluded.multiplier,
-                        last_updated_at = excluded.last_updated_at
-                """, (
-                    instrument.contract_id, instrument.name, instrument.symbol,
-                    instrument.security_type, instrument.currency, instrument.isin,
-                    instrument.expiry, instrument.right, str(instrument.strike),
-                    str(instrument.multiplier), snapshot.fetched_at,
-                ))
-            for position in snapshot.positions:
-                connection.execute("""
-                    INSERT INTO positions (
-                        contract_id, quantity, average_cost,
-                        market_price, market_value
-                    ) VALUES (?, ?, ?, ?, ?)
-                """, (
-                    position.contract_id,
-                    str(position.quantity),
-                    str(position.average_cost),
-                    str(position.market_price) if position.market_price is not None else None,
-                    str(position.market_value) if position.market_value is not None else None,
-                ))
+            self._upsert_instruments(connection, snapshot)
+            self._replace_positions(connection, snapshot.positions)
+            if snapshot.open_orders is not None:
+                self._replace_open_orders(connection, snapshot.open_orders)
             connection.execute("INSERT OR REPLACE INTO snapshot VALUES (1, ?, ?)",
                                (snapshot.account, snapshot.fetched_at))
+
+    @staticmethod
+    def _upsert_instruments(connection, snapshot: Snapshot) -> None:
+        for instrument in snapshot.instruments:
+            connection.execute("""
+                INSERT INTO instruments (
+                    contract_id, name, symbol, security_type, currency,
+                    isin, expiry, right, strike, multiplier, last_updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(contract_id) DO UPDATE SET
+                    name = excluded.name,
+                    symbol = excluded.symbol,
+                    security_type = excluded.security_type,
+                    currency = excluded.currency,
+                    isin = COALESCE(excluded.isin, instruments.isin),
+                    expiry = excluded.expiry,
+                    right = excluded.right,
+                    strike = excluded.strike,
+                    multiplier = excluded.multiplier,
+                    last_updated_at = excluded.last_updated_at
+            """, (
+                instrument.contract_id, instrument.name, instrument.symbol,
+                instrument.security_type, instrument.currency, instrument.isin,
+                instrument.expiry, instrument.right, str(instrument.strike),
+                str(instrument.multiplier), snapshot.fetched_at,
+            ))
+
+    @staticmethod
+    def _replace_positions(connection, positions: tuple[Position, ...]) -> None:
+        connection.execute("DELETE FROM positions")
+        for position in positions:
+            connection.execute("""
+                INSERT INTO positions (
+                    contract_id, quantity, average_cost,
+                    market_price, market_value
+                ) VALUES (?, ?, ?, ?, ?)
+            """, (
+                position.contract_id,
+                str(position.quantity),
+                str(position.average_cost),
+                _optional_text(position.market_price),
+                _optional_text(position.market_value),
+            ))
+
+    @staticmethod
+    def _replace_open_orders(connection, open_orders: OpenOrders) -> None:
+        connection.execute("DELETE FROM open_orders")
+        for order in open_orders.orders:
+            connection.execute("""
+                INSERT INTO open_orders (
+                    perm_id, order_id, contract_id, action,
+                    total_quantity, filled_quantity, remaining_quantity,
+                    order_type, limit_price, aux_price,
+                    time_in_force, good_till_date, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                order.perm_id, order.order_id, order.contract_id, order.action,
+                str(order.total_quantity), str(order.filled_quantity),
+                str(order.remaining_quantity), order.order_type,
+                _optional_text(order.limit_price), _optional_text(order.aux_price),
+                order.time_in_force, order.good_till_date, order.status,
+            ))
+        connection.execute(
+            "INSERT OR REPLACE INTO open_orders_state VALUES (1, ?, ?)",
+            (open_orders.fetched_at, open_orders.skipped_combo_orders),
+        )
 
     def load(self) -> Snapshot | None:
         with self._connect() as connection:
@@ -250,7 +324,40 @@ class SQLiteRepository:
                 metadata["fetched_at"],
                 tuple(positions),
                 tuple(instruments),
+                self._load_open_orders(connection),
             )
+
+    @staticmethod
+    def _load_open_orders(connection) -> OpenOrders | None:
+        state = connection.execute("SELECT * FROM open_orders_state").fetchone()
+        if state is None:
+            return None
+        orders = tuple(
+            OpenOrder(**_open_order_fields(row))
+            for row in connection.execute("SELECT * FROM open_orders ORDER BY perm_id")
+        )
+        return OpenOrders(state["fetched_at"], orders, state["skipped_combo_orders"])
+
+    def list_open_orders(self) -> list[dict]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT open_orders.*, instruments.name, instruments.symbol,
+                       instruments.security_type, instruments.currency,
+                       instruments.expiry, instruments.right,
+                       instruments.strike, instruments.multiplier
+                FROM open_orders
+                JOIN instruments USING (contract_id)
+                ORDER BY lower(instruments.name), instruments.symbol,
+                         instruments.expiry, instruments.right, instruments.strike,
+                         open_orders.action, open_orders.perm_id
+            """)
+            orders = []
+            for row in rows:
+                order = _open_order_fields(row)
+                order["strike"] = Decimal(order["strike"])
+                order["multiplier"] = Decimal(order["multiplier"])
+                orders.append(order)
+            return orders
 
     def list_instruments(self) -> list[dict]:
         with self._connect() as connection:

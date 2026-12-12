@@ -1,0 +1,5 @@
+{% macro instrument_cells(item) -%}
+<td><a href="{{ url_for('instrument_detail', contract_id=item.contract_id) }}"><strong>{{ item.name }}</strong></a><small>{{ item.symbol }}</small></td>
+<td>{{ {'STK': 'Aktie', 'OPT': 'Option'}.get(item.security_type, item.security_type) }}
+  {% if item.expiry %}<small>{{ item.expiry }} · {{ item.right }} · {{ item.strike|number }}<br>Multiplikator {{ item.multiplier|number }}</small>{% endif %}</td>
+{%- endmacro %}

@@ -35,6 +35,41 @@ STABILITY_FIELDS = (
     "stability_adjusted_earnings",
     "stability_operating_cash_flow",
 )
+ACTION_LABELS = {"BUY": "Kauf", "SELL": "Verkauf"}
+ORDER_TYPE_LABELS = {
+    "LMT": "Limit",
+    "MKT": "Markt",
+    "STP": "Stopp",
+    "STP LMT": "Stop-Limit",
+    "TRAIL": "Trailing-Stopp",
+    "TRAIL LIMIT": "Trailing-Stop-Limit",
+    "MOC": "Markt zum Schluss",
+    "LOC": "Limit zum Schluss",
+    "MIT": "Market-if-Touched",
+    "LIT": "Limit-if-Touched",
+    "REL": "Relativ",
+}
+TIME_IN_FORCE_LABELS = {
+    "DAY": "Tag",
+    "GTC": "Bis auf Widerruf",
+    "IOC": "Sofort oder Storno",
+    "FOK": "Alles oder Storno",
+    "OPG": "Zur Eröffnung",
+}
+ORDER_STATUS_LABELS = {
+    "Submitted": "Übermittelt",
+    "PreSubmitted": "Vorgemerkt",
+    "PendingSubmit": "Wird übermittelt",
+    "ApiPending": "Ausstehend",
+    "PendingCancel": "Storno ausstehend",
+    "Inactive": "Inaktiv",
+    "Cancelled": "Storniert",
+    "ApiCancelled": "Storniert",
+    "Filled": "Ausgeführt",
+}
+# Allowed refresh return targets; never redirect to user-supplied URLs.
+REFRESH_TARGETS = {"positions": "index", "open_orders": "open_orders"}
+
 
 def _csv_text_cell(value: str | None) -> str:
     value = value or ""
@@ -67,14 +102,49 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
     def localtime(value):
         return datetime.fromisoformat(value).astimezone().strftime("%d.%m.%Y %H:%M:%S %Z")
 
+    @app.template_filter("ibkr_date")
+    def ibkr_date(value):
+        """Format IBKR dates such as '20261231 23:59:59 US/Eastern' as German dates."""
+        try:
+            return datetime.strptime((value or "")[:8], "%Y%m%d").strftime("%d.%m.%Y")
+        except ValueError:
+            return value
+
+    def render_page(template: str, active_tab: str, **context):
+        session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        snapshot = repository.load()
+        open_orders = snapshot.open_orders if snapshot else None
+        return render_template(
+            template,
+            active_tab=active_tab,
+            snapshot=snapshot,
+            open_orders=open_orders,
+            open_orders_outdated=bool(
+                snapshot and open_orders
+                and open_orders.fetched_at != snapshot.fetched_at
+            ),
+            error=session.pop("error", None),
+            **context,
+        )
+
     @app.get("/")
     def index():
-        session.setdefault("csrf_token", secrets.token_urlsafe(32))
-        return render_template(
+        return render_page(
             "index.html",
-            snapshot=repository.load(),
+            "positions",
             instruments=repository.list_instruments(),
-            error=session.pop("error", None),
+        )
+
+    @app.get("/orders")
+    def open_orders():
+        return render_page(
+            "orders.html",
+            "open_orders",
+            orders=repository.list_open_orders(),
+            action_labels=ACTION_LABELS,
+            order_type_labels=ORDER_TYPE_LABELS,
+            time_in_force_labels=TIME_IN_FORCE_LABELS,
+            status_labels=ORDER_STATUS_LABELS,
         )
 
     @app.get("/export/stocks.csv")
@@ -277,7 +347,8 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
             app.logger.exception("Portfolio refresh failed")
             session["error"] = ("Der Abruf ist fehlgeschlagen. Der bisherige Datenstand bleibt erhalten. "
                                 "Bitte TWS/IB Gateway, API-Port und Client-ID prüfen. Details stehen im Terminal.")
-        return redirect(url_for("index"), code=303)
+        target = REFRESH_TARGETS.get(request.form.get("return_to", ""), "index")
+        return redirect(url_for(target), code=303)
 
     return app
 

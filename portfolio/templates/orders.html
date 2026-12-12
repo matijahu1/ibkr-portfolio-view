@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "macros.html" import instrument_cells %}
+{% block title %}Offene Orders{% endblock %}
+{% block summary %}<div><span>Offene Orders</span><strong>{{ orders|length }}</strong></div>{% endblock %}
+{% block content %}
+    {% if open_orders and open_orders.skipped_combo_orders %}
+    <p class="warning" role="status">{{ open_orders.skipped_combo_orders }} Kombi-Orders (z. B. Options-Spreads) werden in dieser Ansicht nicht angezeigt.</p>
+    {% endif %}
+    {% if orders %}
+    <div class="table-container"><table>
+      <caption>Offene Orders bei IBKR</caption>
+      <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Richtung</th><th scope="col">Menge</th><th scope="col">Ordertyp</th><th scope="col">Limit</th><th scope="col">Stopp / Trigger</th><th scope="col">Gültigkeit</th><th scope="col">Status</th><th scope="col">Währung</th></tr></thead>
+      <tbody>{% for order in orders %}<tr>
+        {{ instrument_cells(order) }}
+        <td class="{% if order.action == 'SELL' %}short{% endif %}">{{ action_labels.get(order.action, order.action) }}</td>
+        <td class="numeric">{{ order.total_quantity|number }}{% if order.remaining_quantity != order.total_quantity %}<small>davon offen {{ order.remaining_quantity|number }}</small>{% endif %}</td>
+        <td>{{ order_type_labels.get(order.order_type, order.order_type) }}</td>
+        <td class="numeric">{{ order.limit_price|number }}</td>
+        <td class="numeric">{{ order.aux_price|number }}</td>
+        <td>{% if order.time_in_force == 'GTD' and order.good_till_date %}Bis {{ order.good_till_date|ibkr_date }}{% else %}{{ time_in_force_labels.get(order.time_in_force, order.time_in_force) }}{% endif %}</td>
+        <td>{{ status_labels.get(order.status, order.status) }}</td>
+        <td>{{ order.currency }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% elif open_orders is none %}<section class="empty"><h2>Keine offenen Orders gespeichert</h2><p>Offene Orders werden bei der nächsten Aktualisierung eingelesen.</p></section>
+    {% else %}<section class="empty"><h2>Keine offenen Orders</h2><p>Bei der letzten erfolgreichen Abfrage meldete IBKR keine offenen Orders.</p></section>{% endif %}
+    <p class="note">Reine Ansicht: Orders lassen sich hier weder anlegen noch ändern oder stornieren. Preise in der jeweiligen Originalwährung; bei Optionen beziehen sich Limit- und Stopppreise auf die Einheit vor Anwendung des Multiplikators. Fehlende Werte erscheinen als „—“.</p>
+{% endblock %}

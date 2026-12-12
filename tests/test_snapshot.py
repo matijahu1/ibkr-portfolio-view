@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from portfolio.domain import Instrument, Position, Snapshot
+from portfolio.domain import Instrument, OpenOrder, OpenOrders, Position, Snapshot
 from portfolio.storage import SQLiteRepository
 from portfolio.service import RefreshService
 
@@ -27,7 +27,28 @@ def position(contract_id=1, quantity="10"):
     return Position(contract_id, Decimal(quantity), Decimal("150"))
 
 
-def snapshot(*positions, instruments=None):
+def open_order(perm_id=1001, contract_id=1, *, action="BUY", quantity="5",
+               order_type="LMT", limit_price="149.95", aux_price=None,
+               time_in_force="GTC", good_till_date="", status="Submitted"):
+    return OpenOrder(
+        perm_id=perm_id,
+        order_id=perm_id % 1000,
+        contract_id=contract_id,
+        action=action,
+        total_quantity=Decimal(quantity),
+        filled_quantity=Decimal("0"),
+        remaining_quantity=Decimal(quantity),
+        order_type=order_type,
+        limit_price=Decimal(limit_price) if limit_price is not None else None,
+        aux_price=Decimal(aux_price) if aux_price is not None else None,
+        time_in_force=time_in_force,
+        good_till_date=good_till_date,
+        status=status,
+    )
+
+
+def snapshot(*positions, instruments=None, orders=None, skipped_combo_orders=0):
+    """Build a snapshot; orders=None means open orders were not retrieved."""
     if instruments is None:
         instruments = tuple(
             instrument(
@@ -37,11 +58,14 @@ def snapshot(*positions, instruments=None):
             )
             for p in positions
         )
+    fetched_at = datetime.now(timezone.utc).isoformat()
     return Snapshot(
         "U123",
-        datetime.now(timezone.utc).isoformat(),
+        fetched_at,
         tuple(positions),
         tuple(instruments),
+        OpenOrders(fetched_at, tuple(orders), skipped_combo_orders)
+        if orders is not None else None,
     )
 
 
@@ -392,6 +416,77 @@ class SnapshotTests(unittest.TestCase):
              "18.5", "16.25", "21", None, None, None, None, None,
              None, None, None, None, None),
         )
+
+    def test_open_orders_are_saved_and_order_only_instruments_added(self):
+        saved = snapshot(
+            position(),
+            instruments=(instrument(), instrument(5, name="Microsoft", symbol="MSFT")),
+            orders=(
+                open_order(1001, 1, action="SELL", quantity="2.5",
+                           limit_price="199.123456789"),
+                open_order(1002, 5, order_type="STP", limit_price=None,
+                           aux_price="400.25", time_in_force="GTD",
+                           good_till_date="20261231 23:59:59 US/Eastern"),
+            ),
+            skipped_combo_orders=2,
+        )
+        self.repository.replace(saved)
+
+        loaded = self.repository.load()
+        self.assertEqual(loaded.open_orders, saved.open_orders)
+        quantities = {
+            row["contract_id"]: row["current_quantity"]
+            for row in self.repository.list_instruments()
+        }
+        self.assertEqual(quantities, {1: Decimal("10"), 5: Decimal("0")})
+        rows = self.repository.list_open_orders()
+        self.assertEqual([row["perm_id"] for row in rows], [1001, 1002])
+        self.assertEqual(rows[1]["name"], "Microsoft")
+        self.assertEqual(rows[1]["symbol"], "MSFT")
+        self.assertIsNone(rows[1]["limit_price"])
+        self.assertEqual(rows[0]["limit_price"], Decimal("199.123456789"))
+
+    def test_open_orders_are_sorted_by_instrument_name(self):
+        self.repository.replace(snapshot(
+            instruments=(instrument(name="Zurich"), instrument(2, name="apple", symbol="I2")),
+            orders=(open_order(1001, 1), open_order(1002, 2)),
+        ))
+        self.assertEqual(
+            [row["name"] for row in self.repository.list_open_orders()],
+            ["apple", "Zurich"],
+        )
+
+    def test_snapshot_without_open_orders_keeps_previous_orders(self):
+        first = snapshot(position(), orders=(open_order(),))
+        self.repository.replace(first)
+        second = snapshot(position(quantity="3"))
+        self.repository.replace(second)
+
+        loaded = self.repository.load()
+        self.assertEqual(loaded.fetched_at, second.fetched_at)
+        self.assertEqual(loaded.positions[0].quantity, Decimal("3"))
+        self.assertEqual(loaded.open_orders, first.open_orders)
+
+    def test_successful_empty_open_orders_clear_previous_orders(self):
+        self.repository.replace(snapshot(position(), orders=(open_order(),)))
+        empty = snapshot(position(), orders=())
+        self.repository.replace(empty)
+        self.assertEqual(self.repository.load().open_orders, empty.open_orders)
+        self.assertEqual(self.repository.list_open_orders(), [])
+
+    def test_open_orders_are_none_before_first_retrieval(self):
+        self.repository.replace(snapshot(position()))
+        self.assertIsNone(self.repository.load().open_orders)
+
+    def test_invalid_open_order_rolls_back_positions(self):
+        previous = snapshot(position(), orders=(open_order(),))
+        self.repository.replace(previous)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.repository.replace(snapshot(
+                position(quantity="3"),
+                orders=(open_order(1001), open_order(1001)),
+            ))
+        self.assertEqual(self.repository.load(), previous)
 
     def test_different_account_does_not_overwrite_snapshot(self):
         previous = snapshot(position())

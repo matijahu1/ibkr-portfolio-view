@@ -9,7 +9,7 @@ from pathlib import Path
 from portfolio.domain import Instrument
 from portfolio.storage import SQLiteRepository
 from portfolio.web import create_app
-from test_snapshot import instrument, position, snapshot
+from test_snapshot import instrument, open_order, position, snapshot
 
 
 class WebTests(unittest.TestCase):
@@ -17,6 +17,99 @@ class WebTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "portfolio.sqlite3"
+
+    def csrf_client(self, source):
+        client = create_app(self.path, source).test_client()
+        client.get("/")
+        with client.session_transaction() as session:
+            return client, session["csrf_token"]
+
+    def test_single_refresh_button_updates_positions_and_open_orders(self):
+        class Source:
+            def fetch(self):
+                return snapshot(
+                    position(),
+                    instruments=(instrument(), instrument(5, name="Microsoft", symbol="MSFT")),
+                    orders=(open_order(1001, 5),),
+                )
+
+        client, token = self.csrf_client(Source())
+        for page in ("/", "/orders"):
+            text = client.get(page).text
+            self.assertEqual(text.count("<button"), 1)
+            self.assertIn(">Daten aktualisieren</button>", text)
+            self.assertNotIn("Daten einlesen", text)
+
+        response = client.post(
+            "/refresh",
+            data={"csrf_token": token, "return_to": "open_orders"},
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers["Location"].endswith("/orders"))
+        orders = client.get("/orders").text
+        self.assertIn("Microsoft", orders)
+        self.assertIn('href="/instruments/5"', orders)
+        self.assertIn("Offene Orders (1)", client.get("/").text)
+        self.assertIn("Microsoft", client.get("/").text)
+
+    def test_refresh_redirect_ignores_unknown_targets(self):
+        class Source:
+            def fetch(self):
+                return snapshot(position(), orders=())
+
+        client, token = self.csrf_client(Source())
+        for target in ("https://example.com", "", "instrument_detail"):
+            response = client.post(
+                "/refresh", data={"csrf_token": token, "return_to": target},
+            )
+            self.assertTrue(response.headers["Location"].endswith("/"))
+
+    def test_open_orders_page_renders_german_labels_and_escapes_names(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            instruments=(instrument(name="<b>Apple</b>"),),
+            orders=(
+                open_order(1001, 1, action="SELL", quantity="2.5",
+                           limit_price="149.95"),
+                open_order(1002, 1, order_type="STP", limit_price=None,
+                           aux_price="120.5", time_in_force="GTD",
+                           good_till_date="20261231 23:59:59 US/Eastern",
+                           status="PreSubmitted"),
+            ),
+        ))
+        text = create_app(self.path, object()).test_client().get("/orders").text
+
+        self.assertNotIn("<b>Apple</b>", text)
+        self.assertIn("&lt;b&gt;Apple&lt;/b&gt;", text)
+        for label in ("Verkauf", "Kauf", "Limit", "Stopp", "149,95", "120,5",
+                      "2,5", "Bis auf Widerruf", "Bis 31.12.2026", "Übermittelt",
+                      "Vorgemerkt", "Offene Orders (2)"):
+            self.assertIn(label, text)
+        self.assertNotIn("Aktien exportieren", text)
+        self.assertNotIn("konnten bei der letzten Aktualisierung", text)
+
+    def test_empty_open_orders_and_skipped_combo_orders_are_explained(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            position(), orders=(), skipped_combo_orders=2,
+        ))
+        text = create_app(self.path, object()).test_client().get("/orders").text
+        self.assertIn("Keine offenen Orders", text)
+        self.assertIn("2 Kombi-Orders", text)
+
+    def test_outdated_open_orders_show_warning_with_both_timestamps(self):
+        repository = SQLiteRepository(self.path)
+        repository.replace(snapshot(position(), orders=(open_order(),)))
+        repository.replace(snapshot(position()))
+        client = create_app(self.path, object()).test_client()
+        for page in ("/", "/orders"):
+            text = client.get(page).text
+            self.assertIn("Offene Orders konnten bei der letzten Aktualisierung", text)
+            self.assertIn("Stand der Bestände", text)
+            self.assertIn("Stand der offenen Orders", text)
+        self.assertIn("AAPL", client.get("/orders").text)
+
+    def test_open_orders_page_before_first_refresh(self):
+        text = create_app(self.path, object()).test_client().get("/orders").text
+        self.assertIn("Dein erster Überblick beginnt hier.", text)
 
     def test_manual_refresh_persists_and_renders_positions(self):
         class Source:

@@ -1,17 +1,40 @@
+import sys
 import unittest
+from decimal import Decimal
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 from portfolio.broker import BrokerSettings, IBPositionSource
 
 
+UNSET_DOUBLE = sys.float_info.max
+
+
+def stock(con_id, symbol, sec_type="STK"):
+    return NS(conId=con_id, symbol=symbol, secType=sec_type, currency="USD",
+              multiplier="", lastTradeDateOrContractMonth="", right="", strike=0.0)
+
+
+def trade(contract, perm_id, *, account="U123", action="BUY", quantity=5,
+          order_type="LMT", lmt_price=UNSET_DOUBLE, aux_price=UNSET_DOUBLE,
+          tif="GTC", good_till_date="", filled=UNSET_DOUBLE, status="Submitted"):
+    order = NS(orderId=perm_id % 1000, permId=perm_id, account=account, action=action,
+               totalQuantity=quantity, orderType=order_type, lmtPrice=lmt_price,
+               auxPrice=aux_price, tif=tif, goodTillDate=good_till_date,
+               filledQuantity=filled)
+    return NS(contract=contract, order=order, orderStatus=NS(status=status, filled=0.0))
+
+
 class FakeIB:
     accounts = ["U123"]
     fail_details = False
+    fail_orders = False
     isin = "US0378331005"
+    trades = ()
 
     def __init__(self):
         self.disconnected = False
+        self.detail_requests = []
         self.contract = NS(conId=42, symbol="AAPL", secType="OPT", currency="USD",
                            multiplier="100", lastTradeDateOrContractMonth="20270115",
                            right="P", strike=150)
@@ -30,10 +53,17 @@ class FakeIB:
         return [NS(contract=self.contract, marketPrice=2.5, marketValue=-500)]
 
     async def reqContractDetailsAsync(self, contract):
+        self.detail_requests.append(contract.conId)
         if self.fail_details:
             raise TimeoutError("Incomplete response")
         identifiers = [NS(tag="ISIN", value="US0378331005")] if self.isin else []
-        return [NS(longName="Apple Inc.", secIdList=identifiers)]
+        name = "Apple Inc." if contract.symbol == "AAPL" else f"{contract.symbol} Corp."
+        return [NS(longName=name, secIdList=identifiers)]
+
+    async def reqAllOpenOrdersAsync(self):
+        if self.fail_orders:
+            raise TimeoutError("Open orders incomplete")
+        return list(self.trades)
 
     def isConnected(self):
         return True
@@ -80,6 +110,87 @@ class BrokerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 IBPositionSource(BrokerSettings()).fetch()
         self.assertTrue(fake.disconnected)
+
+    def test_open_orders_are_mapped_and_order_only_instruments_added(self):
+        fake = FakeIB()
+        fake.trades = [
+            trade(fake.contract, 1001, action="SELL", quantity=2, lmt_price=3.15,
+                  filled=1),
+            trade(stock(7, "MSFT"), 1002, quantity=Decimal("0.5"), order_type="STP",
+                  lmt_price=0.0, aux_price=400.25, tif="GTD",
+                  good_till_date="20261231 23:59:59 US/Eastern", status="PreSubmitted"),
+            trade(stock(7, "MSFT"), 1003, quantity=3, lmt_price=380),
+        ]
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch()
+
+        orders = {order.perm_id: order for order in result.open_orders.orders}
+        self.assertEqual(result.open_orders.fetched_at, result.fetched_at)
+        self.assertEqual(result.open_orders.skipped_combo_orders, 0)
+        self.assertEqual(sorted(orders), [1001, 1002, 1003])
+        sell = orders[1001]
+        self.assertEqual((sell.contract_id, sell.action, sell.order_type),
+                         (42, "SELL", "LMT"))
+        self.assertEqual(
+            (sell.total_quantity, sell.filled_quantity, sell.remaining_quantity),
+            (2, 1, 1),
+        )
+        self.assertEqual(str(sell.limit_price), "3.15")
+        self.assertIsNone(sell.aux_price)
+        stop = orders[1002]
+        self.assertEqual(stop.total_quantity, Decimal("0.5"))
+        self.assertEqual(stop.filled_quantity, 0)
+        self.assertIsNone(stop.limit_price)
+        self.assertEqual(str(stop.aux_price), "400.25")
+        self.assertEqual((stop.time_in_force, stop.good_till_date, stop.status),
+                         ("GTD", "20261231 23:59:59 US/Eastern", "PreSubmitted"))
+        self.assertEqual([p.contract_id for p in result.positions], [42])
+        instruments = {i.contract_id: i for i in result.instruments}
+        self.assertEqual(sorted(instruments), [7, 42])
+        self.assertEqual(instruments[7].name, "MSFT Corp.")
+        self.assertEqual(instruments[7].multiplier, 1)
+        self.assertEqual(sorted(fake.detail_requests), [7, 42])
+        self.assertTrue(fake.disconnected)
+
+    def test_combo_and_foreign_account_orders_are_skipped(self):
+        fake = FakeIB()
+        fake.trades = [
+            trade(stock(0, "AAPL", sec_type="BAG"), 2001, lmt_price=1.5),
+            trade(stock(7, "MSFT"), 2002, account="U999", lmt_price=380),
+        ]
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch()
+        self.assertEqual(result.open_orders.orders, ())
+        self.assertEqual(result.open_orders.skipped_combo_orders, 1)
+        self.assertEqual([i.contract_id for i in result.instruments], [42])
+
+    def test_failed_order_fetch_keeps_complete_positions(self):
+        fake = FakeIB()
+        fake.fail_orders = True
+        with patch("ib_async.IB", return_value=fake), \
+                self.assertLogs("portfolio.broker", level="ERROR"):
+            result = IBPositionSource(BrokerSettings()).fetch()
+        self.assertIsNone(result.open_orders)
+        self.assertEqual([p.contract_id for p in result.positions], [42])
+        self.assertEqual([i.contract_id for i in result.instruments], [42])
+        self.assertTrue(fake.disconnected)
+
+    def test_failed_order_instrument_details_do_not_add_partial_orders(self):
+        fake = FakeIB()
+        fake.trades = [trade(stock(7, "MSFT"), 3001, lmt_price=380)]
+        original = fake.reqContractDetailsAsync
+
+        async def details(contract):
+            if contract.conId == 7:
+                raise TimeoutError("Incomplete response")
+            return await original(contract)
+
+        fake.reqContractDetailsAsync = details
+        with patch("ib_async.IB", return_value=fake), \
+                self.assertLogs("portfolio.broker", level="ERROR"):
+            result = IBPositionSource(BrokerSettings()).fetch()
+        self.assertIsNone(result.open_orders)
+        self.assertEqual([i.contract_id for i in result.instruments], [42])
 
     def test_client_zero_is_rejected(self):
         with self.assertRaises(ValueError):
