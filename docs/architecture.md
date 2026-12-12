@@ -1,9 +1,5 @@
 # Architecture
 
-The first increment of `ibkr-portfolio-view` provides a read-only
-current-position snapshot. It intentionally does not reconstruct a transaction
-ledger or retain snapshot history.
-
 ## System Boundaries & Responsibilities
 
 - **`domain.py`**: Immutable, broker-independent value objects representing

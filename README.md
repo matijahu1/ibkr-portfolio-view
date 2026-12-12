@@ -166,8 +166,7 @@ Der Flask-Entwicklungsserver ist für diese lokale erste Version vorgesehen.
   gesonderten Börsenkurse angefordert; Zeitpunkt und Aktualität der Bewertungskurse
   können vom Abrufzeitpunkt abweichen. Fehlende Werte erscheinen als „—“.
 - Alphabetische Sortierung verwendet die von IBKR gelieferten Instrumentnamen;
-  fehlt ein Name, wird das Symbol verwendet. Eine gemeinsame Unternehmensseite
-  mit zugeordneten Optionen ist noch nicht Bestandteil dieses Schritts.
+  fehlt ein Name, wird das Symbol verwendet.
 - Historie, Trades, Orders und Dividenden folgen später.
 
 Die Datenbank enthält persönliche Kontodaten und ist von Git ausgeschlossen.

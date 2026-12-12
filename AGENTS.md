@@ -98,9 +98,7 @@ replaceable current-position snapshot.
 - **UI and README Language:** Keep the user interface, `README.md`, and
   user-facing setup instructions in German.
 - **Scope Discipline:** Prefer small, targeted changes over speculative
-  abstractions. Do not incidentally implement planned features (historical
-  trades, open orders, dividends, company detail pages, user-maintained `KGV` /
-  rationale / forecast fields) while working on the current snapshot flow.
+  abstractions.
 - **Testing (TDD):** For business rules and import behavior, write a focused
   failing test first, implement the minimal fix, and run the test suite. Stick
   to `unittest` unless there is a compelling reason to change.
