@@ -65,7 +65,7 @@ unter Windows getestet; die anderen Betriebssysteme sind noch nicht praktisch ge
 Im Projektverzeichnis eine virtuelle Umgebung erstellen:
 
 ```text
-python -m venv .venv
+python -m venv venv
 ```
 
 Windows PowerShell:
@@ -151,7 +151,7 @@ Der Flask-Entwicklungsserver ist für diese lokale erste Version vorgesehen.
 ## Daten und Grenzen
 
 - Ein erfolgreicher Abruf ersetzt den gesamten aktuellen Bestand. Wiederholtes
-  Einlesen erzeugt keine Duplikate; geschlossene Positionen verschwinden.
+  Einlesen erzeugt keine Duplikate.
 - Ein fehlgeschlagener Abruf oder Schreibfehler erhält den vorherigen Stand.
 - Ein erfolgreich gemeldetes leeres Depot wird als leer gespeichert.
 - Genau ein zugängliches IBKR-Konto wird erwartet. Ein Wechsel gegenüber dem
