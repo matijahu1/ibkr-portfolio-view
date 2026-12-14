@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from portfolio.domain import Instrument
+from portfolio.domain import Instrument, Position
 from portfolio.storage import SQLiteRepository
 from portfolio.web import create_app
 from test_snapshot import instrument, open_order, option, position, snapshot
@@ -126,6 +126,37 @@ class WebTests(unittest.TestCase):
         self.assertIn("-2", response.text)
         self.assertIn("USD", response.text)
         self.assertEqual(SQLiteRepository(self.path).load().positions[0].quantity, -2)
+
+    def test_position_labels_and_detail_values_are_rendered(self):
+        position_value = Position(
+            1,
+            Decimal("10"),
+            Decimal("150"),
+            Decimal("155.25"),
+            Decimal("1552.5"),
+        )
+        SQLiteRepository(self.path).replace(snapshot(position_value))
+
+        overview = create_app(self.path, object()).test_client().get("/")
+        detail = create_app(self.path, object()).test_client().get("/instruments/1")
+
+        for label in (
+            "Einstandspreis / Stück",
+            "Letzter Kurs",
+        ):
+            self.assertIn(label, overview.text)
+        self.assertNotIn("Einstand je Einheit", overview.text)
+        self.assertNotIn("IBKR-Bewertungskurs", overview.text)
+        for label in (
+            "Bestand",
+            "Einstandspreis / Stück",
+            "Letzter Kurs",
+            "Positionswert",
+            "Währung",
+        ):
+            self.assertIn(label, detail.text)
+        self.assertIn("155,25", detail.text)
+        self.assertIn("1.552,5", detail.text)
 
     def test_refresh_requires_csrf_token(self):
         client = create_app(self.path, object()).test_client()
