@@ -19,7 +19,9 @@ geändert.
   Aktuell nicht gehaltene Titel werden mit einem Bestand von `0` geführt.
 * **Detailansichten & Notizen:** Ein Klick auf ein Instrument öffnet eine
   Detailseite, auf der sich eigene Bewertungen, Prognosen, Kennzahlen und
-  Freitext-Notizen dauerhaft speichern lassen.
+  Freitext-Notizen dauerhaft speichern lassen. Bei Aktien zeigt die Detailseite
+  ganz unten zusätzlich die gehaltenen Optionen auf diese Aktie sowie alle
+  offenen Orders zur Aktie und zu Optionen, deren Basiswert sie ist.
 * **CSV-Export für Aktienfinder:** Über die Funktion *„Aktien exportieren“*
   lässt sich der aktuelle Aktienbestand (Menge, Währung, Name, Symbol und
   ISIN) als CSV-Datei herunterladen und direkt im Aktienfinder als Depot
@@ -183,6 +185,10 @@ Der Flask-Entwicklungsserver ist für diese lokale erste Version vorgesehen.
 - Kombi-Orders (z. B. Options-Spreads) werden nicht angezeigt; ihre Anzahl wird
   als Hinweis genannt. Orders anderer Konten werden ignoriert.
 - Unbelegte oder mit `0` gemeldete Limit- und Stopppreise erscheinen als „—“.
+- Optionen werden ihrer Aktie über den von IBKR gemeldeten Basiswert
+  (Contract-ID) zugeordnet. Nach einem Update der Anwendung erscheinen bereits
+  gespeicherte Optionen erst nach dem nächsten Klick auf *„Daten aktualisieren“*
+  auf der Detailseite ihrer Aktie.
 - Historie, ausgeführte Trades und Dividenden folgen später.
 
 Die Datenbank enthält persönliche Kontodaten und ist von Git ausgeschlossen.

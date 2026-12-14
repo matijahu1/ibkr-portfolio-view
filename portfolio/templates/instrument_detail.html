@@ -1,4 +1,4 @@
-<!doctype html>
+{% from "macros.html" import instrument_cells, position_cells, order_table, skipped_combo_orders_note, outdated_open_orders_warning %}<!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
@@ -113,6 +113,40 @@
       {% endif %}
     </form>
   </section>
+
+  {% if is_stock %}
+  <section class="related" aria-labelledby="option-positions-heading">
+    <h2 id="option-positions-heading">Optionen im Bestand</h2>
+    {% if option_positions %}
+    <div class="table-container"><table>
+      <caption>Optionen auf {{ instrument.name }} im aktuellen Bestand</caption>
+      <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Bestand</th><th scope="col">Einstand je Einheit</th><th scope="col">IBKR-Bewertungskurs</th><th scope="col">Positionswert</th><th scope="col">Währung</th></tr></thead>
+      <tbody>{% for option in option_positions %}<tr>
+        {{ instrument_cells(option) }}
+        {{ position_cells(option) }}
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}
+    <p class="muted">Keine Optionen auf diese Aktie im Bestand.</p>
+    {% endif %}
+  </section>
+
+  <section class="related" aria-labelledby="related-orders-heading">
+    <h2 id="related-orders-heading">Offene Orders</h2>
+    {% if open_orders is none %}
+    <p class="muted">Offene Orders wurden noch nicht abgerufen. Sie werden bei der nächsten Aktualisierung in der Übersicht eingelesen.</p>
+    {% else %}
+    {% if open_orders_outdated %}{{ outdated_open_orders_warning(snapshot, open_orders) }}{% endif %}
+    {{ skipped_combo_orders_note(open_orders) }}
+    {% if related_orders %}
+    {{ order_table(related_orders, order_labels, "Offene Orders bei IBKR zu dieser Aktie und Optionen darauf") }}
+    {% else %}
+    <p class="muted">Keine offenen Orders zu dieser Aktie.</p>
+    {% endif %}
+    {% endif %}
+    <p class="note">Reine Ansicht: Orders lassen sich hier weder anlegen noch ändern oder stornieren. Optionen werden über den von IBKR gemeldeten Basiswert zugeordnet. Werte in der jeweiligen Originalwährung; bei Optionen beziehen sich Preise auf die Einheit vor Anwendung des Multiplikators.</p>
+  </section>
+  {% endif %}
   <footer>Lokal gespeichert · Änderungen werden mit UTC-Zeitstempel versehen</footer>
 </main>
 </body>

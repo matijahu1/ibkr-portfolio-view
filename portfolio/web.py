@@ -67,6 +67,13 @@ ORDER_STATUS_LABELS = {
     "ApiCancelled": "Storniert",
     "Filled": "Ausgeführt",
 }
+ORDER_LABELS = {
+    "action": ACTION_LABELS,
+    "order_type": ORDER_TYPE_LABELS,
+    "time_in_force": TIME_IN_FORCE_LABELS,
+    "status": ORDER_STATUS_LABELS,
+}
+STOCK_SECURITY_TYPE = "STK"
 # Allowed refresh return targets; never redirect to user-supplied URLs.
 REFRESH_TARGETS = {"positions": "index", "open_orders": "open_orders"}
 
@@ -110,21 +117,51 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
         except ValueError:
             return value
 
-    def render_page(template: str, active_tab: str, **context):
-        session.setdefault("csrf_token", secrets.token_urlsafe(32))
+    def snapshot_context() -> dict:
+        """Snapshot and open-order state shared by pages showing open orders."""
         snapshot = repository.load()
         open_orders = snapshot.open_orders if snapshot else None
-        return render_template(
-            template,
-            active_tab=active_tab,
-            snapshot=snapshot,
-            open_orders=open_orders,
-            open_orders_outdated=bool(
+        return {
+            "snapshot": snapshot,
+            "open_orders": open_orders,
+            "open_orders_outdated": bool(
                 snapshot and open_orders
                 and open_orders.fetched_at != snapshot.fetched_at
             ),
+        }
+
+    def render_page(template: str, active_tab: str, **context):
+        session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        return render_template(
+            template,
+            active_tab=active_tab,
             error=session.pop("error", None),
+            **snapshot_context(),
             **context,
+        )
+
+    def render_instrument_detail(instrument: dict, form_data: dict, *,
+                                 error: str | None = None, success: bool = False):
+        """Render the detail page; stocks also list their options and open orders."""
+        is_stock = instrument["security_type"] == STOCK_SECURITY_TYPE
+        contract_id = instrument["contract_id"]
+        return render_template(
+            "instrument_detail.html",
+            instrument=instrument,
+            form_data=form_data,
+            metric_labels=METRIC_LABELS,
+            error=error,
+            success=success,
+            is_stock=is_stock,
+            option_positions=(
+                repository.list_option_positions(contract_id) if is_stock else []
+            ),
+            related_orders=(
+                repository.list_open_orders_for_underlying(contract_id)
+                if is_stock else []
+            ),
+            order_labels=ORDER_LABELS,
+            **snapshot_context(),
         )
 
     @app.get("/")
@@ -141,10 +178,7 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
             "orders.html",
             "open_orders",
             orders=repository.list_open_orders(),
-            action_labels=ACTION_LABELS,
-            order_type_labels=ORDER_TYPE_LABELS,
-            time_in_force_labels=TIME_IN_FORCE_LABELS,
-            status_labels=ORDER_STATUS_LABELS,
+            order_labels=ORDER_LABELS,
         )
 
     @app.get("/export/stocks.csv")
@@ -265,14 +299,7 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
                         error = "Bitte gib ein gültiges Earnings-Datum ein."
 
             if error:
-                return render_template(
-                    "instrument_detail.html",
-                    instrument=instrument,
-                    form_data=form_data,
-                    metric_labels=METRIC_LABELS,
-                    error=error,
-                    success=None,
-                ), 400
+                return render_instrument_detail(instrument, form_data, error=error), 400
 
             repository.save_instrument_assessment(
                 contract_id,
@@ -327,13 +354,8 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
                 "remarks",
             )
         }
-        return render_template(
-            "instrument_detail.html",
-            instrument=instrument,
-            form_data=form_data,
-            metric_labels=METRIC_LABELS,
-            error=None,
-            success=session.pop("assessment_saved", False),
+        return render_instrument_detail(
+            instrument, form_data, success=session.pop("assessment_saved", False),
         )
 
     @app.post("/refresh")

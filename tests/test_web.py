@@ -9,7 +9,7 @@ from pathlib import Path
 from portfolio.domain import Instrument
 from portfolio.storage import SQLiteRepository
 from portfolio.web import create_app
-from test_snapshot import instrument, open_order, position, snapshot
+from test_snapshot import instrument, open_order, option, position, snapshot
 
 
 class WebTests(unittest.TestCase):
@@ -414,6 +414,88 @@ class WebTests(unittest.TestCase):
 
         assessment = SQLiteRepository(self.path).load_instrument(1)
         self.assertIsNone(assessment["update_timestamp"])
+
+    def test_stock_detail_lists_option_positions_and_related_open_orders(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            position(1), position(2, "-3"), position(6),
+            instruments=(
+                instrument(name="<b>Apple</b>"),
+                option(2, 1, name="<i>Apple Put</i>", right="P", strike="150.5"),
+                option(3, 1, name="Apple Call"),
+                instrument(5, name="Microsoft", symbol="MSFT"),
+                option(6, 5, name="Microsoft Call"),
+            ),
+            orders=(
+                open_order(1001, 1, action="SELL", limit_price="199.95"),
+                open_order(1002, 3, limit_price="4.25"),
+                open_order(1003, 5, limit_price="377.77"),
+                open_order(1004, 6, limit_price="8.88"),
+            ),
+        ))
+        text = create_app(self.path, object()).test_client().get("/instruments/1").text
+
+        self.assertNotIn("<i>Apple Put</i>", text)
+        self.assertIn("&lt;i&gt;Apple Put&lt;/i&gt;", text)
+        self.assertIn("Optionen im Bestand", text)
+        self.assertIn('href="/instruments/2"', text)
+        self.assertIn("150,5", text)
+        self.assertIn("-3", text)
+        self.assertNotIn("Microsoft Call", text)
+        self.assertIn("Offene Orders", text)
+        for label in ("Verkauf", "199,95", "4,25", 'href="/instruments/3"'):
+            self.assertIn(label, text)
+        for foreign in ("377,77", "8,88"):
+            self.assertNotIn(foreign, text)
+        self.assertLess(text.index("Bewertung speichern"), text.index("Optionen im Bestand"))
+        self.assertLess(text.index("Optionen im Bestand"), text.index("Offene Orders bei IBKR"))
+
+    def test_stock_detail_explains_missing_options_and_orders(self):
+        repository = SQLiteRepository(self.path)
+        repository.replace(snapshot(position()))
+        client = create_app(self.path, object()).test_client()
+        text = client.get("/instruments/1").text
+        self.assertIn("Keine Optionen auf diese Aktie im Bestand.", text)
+        self.assertIn("Offene Orders wurden noch nicht abgerufen.", text)
+
+        repository.replace(snapshot(position(), orders=(), skipped_combo_orders=2))
+        text = client.get("/instruments/1").text
+        self.assertIn("Keine offenen Orders zu dieser Aktie.", text)
+        self.assertIn("2 Kombi-Orders", text)
+
+    def test_stock_detail_warns_about_outdated_open_orders(self):
+        repository = SQLiteRepository(self.path)
+        repository.replace(snapshot(position(), orders=(open_order(),)))
+        repository.replace(snapshot(position()))
+        text = create_app(self.path, object()).test_client().get("/instruments/1").text
+        self.assertIn("Stand der offenen Orders", text)
+        self.assertIn("149,95", text)
+
+    def test_option_detail_has_no_option_and_order_sections(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            position(2), instruments=(instrument(), option(2, 1)),
+            orders=(open_order(1001, 2),),
+        ))
+        text = create_app(self.path, object()).test_client().get("/instruments/2").text
+        self.assertNotIn("Optionen im Bestand", text)
+        self.assertNotIn("Offene Orders bei IBKR", text)
+
+    def test_invalid_assessment_still_shows_options_and_orders(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            position(1), position(2),
+            instruments=(instrument(), option(2, 1)),
+            orders=(open_order(1001, 2, limit_price="4.25"),),
+        ))
+        client = create_app(self.path, object()).test_client()
+        client.get("/instruments/1")
+        with client.session_transaction() as session:
+            token = session["csrf_token"]
+        response = client.post(
+            "/instruments/1",
+            data={"csrf_token": token, "my_kxv_reported_earnings_buy": "abc"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Optionen im Bestand", response.text)
+        self.assertIn("4,25", response.text)
 
     def test_unknown_instrument_detail_returns_not_found(self):
         self.assertEqual(

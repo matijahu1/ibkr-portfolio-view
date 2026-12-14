@@ -16,6 +16,8 @@ class Instrument:
     strike: Decimal = Decimal("0")
     multiplier: Decimal = Decimal("1")
     isin: str | None = None
+    # IBKR contract ID of the underlying; set for options only.
+    underlying_contract_id: int | None = None
 
 
 @dataclass(frozen=True)

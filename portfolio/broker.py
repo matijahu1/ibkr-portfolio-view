@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 # ib_async marks numeric order fields without a value with the largest float.
 UNSET_DOUBLE = Decimal(str(sys.float_info.max))
 COMBO_SECURITY_TYPE = "BAG"
+OPTION_SECURITY_TYPE = "OPT"
 
 
 @dataclass(frozen=True)
@@ -187,9 +188,17 @@ class IBPositionSource:
             strike=decimal_value(contract.strike),
             multiplier=multiplier,
             isin=self._isin(contract_details),
+            underlying_contract_id=self._underlying_contract_id(contract, contract_details),
         )
         instruments[contract.conId] = instrument
         return instrument
+
+    @staticmethod
+    def _underlying_contract_id(contract, contract_details) -> int | None:
+        """Link options to their underlying; IBKR reports a missing value as 0."""
+        if contract.secType != OPTION_SECURITY_TYPE or not contract_details:
+            return None
+        return getattr(contract_details, "underConId", 0) or None
 
     @staticmethod
     def _isin(contract_details) -> str | None:

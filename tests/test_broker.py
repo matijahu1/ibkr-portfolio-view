@@ -30,6 +30,7 @@ class FakeIB:
     fail_details = False
     fail_orders = False
     isin = "US0378331005"
+    under_con_id = 265598
     trades = ()
 
     def __init__(self):
@@ -58,7 +59,7 @@ class FakeIB:
             raise TimeoutError("Incomplete response")
         identifiers = [NS(tag="ISIN", value="US0378331005")] if self.isin else []
         name = "Apple Inc." if contract.symbol == "AAPL" else f"{contract.symbol} Corp."
-        return [NS(longName=name, secIdList=identifiers)]
+        return [NS(longName=name, secIdList=identifiers, underConId=self.under_con_id)]
 
     async def reqAllOpenOrdersAsync(self):
         if self.fail_orders:
@@ -94,6 +95,29 @@ class BrokerTests(unittest.TestCase):
         with patch("ib_async.IB", return_value=fake):
             result = IBPositionSource(BrokerSettings()).fetch()
         self.assertIsNone(result.instruments[0].isin)
+
+    def test_option_underlying_contract_id_is_read_from_contract_details(self):
+        fake = FakeIB()
+        order_only_option = NS(conId=43, symbol="AAPL", secType="OPT", currency="USD",
+                               multiplier="100", lastTradeDateOrContractMonth="20270115",
+                               right="C", strike=200)
+        fake.trades = [
+            trade(order_only_option, 1001, lmt_price=4.2),
+            trade(stock(7, "MSFT"), 1002, lmt_price=380),
+        ]
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch()
+        instruments = {i.contract_id: i for i in result.instruments}
+        self.assertEqual(instruments[42].underlying_contract_id, 265598)
+        self.assertEqual(instruments[43].underlying_contract_id, 265598)
+        self.assertIsNone(instruments[7].underlying_contract_id)
+
+    def test_missing_option_underlying_contract_id_maps_to_none(self):
+        fake = FakeIB()
+        fake.under_con_id = 0
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch()
+        self.assertIsNone(result.instruments[0].underlying_contract_id)
 
     def test_incomplete_fetch_fails_and_disconnects(self):
         fake = FakeIB()
