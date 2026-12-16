@@ -292,6 +292,26 @@ class WebTests(unittest.TestCase):
             ],
         )
 
+    def test_overview_filter_controls_mark_stock_and_option_rows(self):
+        SQLiteRepository(self.path).replace(snapshot(
+            position(),
+            position(2),
+            instruments=(
+                instrument(name="Apple", symbol="AAPL"),
+                option(2, 1, name="Apple Call", symbol="AAPL"),
+            ),
+        ))
+
+        text = create_app(self.path, object()).test_client().get("/").text
+
+        self.assertIn('class="instrument-filter"', text)
+        self.assertIn('data-filter="all"', text)
+        self.assertIn('data-filter="STK"', text)
+        self.assertIn('data-filter="OPT"', text)
+        self.assertIn('data-security-type="STK"', text)
+        self.assertIn('data-security-type="OPT"', text)
+        self.assertIn('aria-pressed="true"', text)
+
     def test_stock_export_protects_text_cells_from_spreadsheet_formulas(self):
         SQLiteRepository(self.path).replace(
             snapshot(
