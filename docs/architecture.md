@@ -30,8 +30,10 @@
   instrument metadata, including an optional ISIN and the optional
   `underlying_contract_id` (indexed, intentionally without a foreign key since
   the underlying need not be a known instrument), into `instruments`, retaining
-  instruments even after they are no longer held. A missing ISIN or underlying
-  in a later refresh does not erase a stored value. Stores user-entered
+  stocks after they are no longer held. Options with a zero or missing position
+  are removed after each successful snapshot replacement only when no open order
+  or assessment references them. A missing ISIN or underlying in a later refresh
+  does not erase a stored value. Stores user-entered
   valuations and notes separately in `instrument_assessments`, keyed by
   contract ID so snapshot replacements do not overwrite them. The six personal
   KxV values distinguish buy and sell targets; old KxV values migrate to the
@@ -72,7 +74,7 @@ Browser POST (CSRF-validated)
   → Complete positions (all contract details resolved)
   → Open orders (all clients; on failure: None, positions continue)
   → SQLite Atomic Transaction (upsert instruments, replace positions,
-    replace open orders if retrieved)
+    replace open orders if retrieved, remove unheld options without references)
   → HTTP Redirect → Render Saved Snapshot (HTML-escaped)
 
 Overview link → Instrument detail (persisted instrument and assessment)
@@ -100,7 +102,8 @@ Open orders tab → GET /orders (persisted open orders and instruments)
   `open_orders_state` does the same for open orders.
 - **Partial Open-Order Failure:** Open orders are the only part of a refresh
   allowed to fail independently. Positions are then saved; open orders keep
-  their previous state and timestamp. Any position-related failure still
+  their previous state and timestamp. Options referenced by those stored orders
+  are retained during zero-position cleanup. Any position-related failure still
   aborts the whole refresh.
 
 ## Evolution & Schema Design
@@ -123,6 +126,8 @@ Open orders tab → GET /orders (persisted open orders and instruments)
 Core storage, broker, and web rules were developed test-first and are verified
 by automated unit/integration tests covering:
 - Idempotent snapshot replacement, closed positions, and empty portfolios
+- Zero-position option cleanup while retaining stocks, open-order instruments,
+  and options with saved assessments
 - Negative and fractional quantities, option multiplier conversion, and sorting
 - Transaction rollback, account switching, and broker disconnect cleanup on failure
 - HTTP `POST` refresh flow, in-process locking, CSRF protection, and HTML escaping

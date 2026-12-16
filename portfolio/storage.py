@@ -233,6 +233,7 @@ class SQLiteRepository:
             self._replace_positions(connection, snapshot.positions)
             if snapshot.open_orders is not None:
                 self._replace_open_orders(connection, snapshot.open_orders)
+            self._remove_closed_options(connection)
             connection.execute("INSERT OR REPLACE INTO snapshot VALUES (1, ?, ?)",
                                (snapshot.account, snapshot.fetched_at))
 
@@ -307,6 +308,36 @@ class SQLiteRepository:
             "INSERT OR REPLACE INTO open_orders_state VALUES (1, ?, ?)",
             (open_orders.fetched_at, open_orders.skipped_combo_orders),
         )
+
+    @staticmethod
+    def _remove_closed_options(connection) -> None:
+        rows = connection.execute("""
+            SELECT instruments.contract_id, positions.quantity
+            FROM instruments
+            LEFT JOIN positions USING (contract_id)
+            WHERE instruments.security_type = 'OPT'
+              AND NOT EXISTS (
+                  SELECT 1 FROM open_orders
+                  WHERE open_orders.contract_id = instruments.contract_id
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM instrument_assessments
+                  WHERE instrument_assessments.contract_id =
+                        instruments.contract_id
+              )
+        """)
+        closed_option_ids = [
+            row["contract_id"]
+            for row in rows
+            if row["quantity"] is None or Decimal(row["quantity"]) == 0
+        ]
+        for contract_id in closed_option_ids:
+            connection.execute(
+                "DELETE FROM positions WHERE contract_id = ?", (contract_id,)
+            )
+            connection.execute(
+                "DELETE FROM instruments WHERE contract_id = ?", (contract_id,)
+            )
 
     def load(self) -> Snapshot | None:
         with self._connect() as connection:

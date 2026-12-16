@@ -173,6 +173,116 @@ class SnapshotTests(unittest.TestCase):
             ("Apple Inc.", "AAPL", "STK", "USD", updated.fetched_at),
         )
 
+    def test_zero_quantity_options_are_removed_but_stocks_and_held_options_remain(self):
+        self.repository.replace(snapshot(
+            position(1, "0"),
+            position(2, "0.000"),
+            position(3, "-1.5"),
+            instruments=(
+                instrument(1),
+                option(2, 1),
+                option(3, 1),
+            ),
+            orders=(),
+        ))
+
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            instrument_ids = [
+                row[0] for row in connection.execute(
+                    "SELECT contract_id FROM instruments ORDER BY contract_id"
+                )
+            ]
+            position_ids = [
+                row[0] for row in connection.execute(
+                    "SELECT contract_id FROM positions ORDER BY contract_id"
+                )
+            ]
+
+        self.assertEqual(instrument_ids, [1, 3])
+        self.assertEqual(position_ids, [1, 3])
+
+    def test_zero_quantity_option_is_removed_on_refresh_when_no_order_exists(self):
+        self.repository.replace(snapshot(
+            instruments=(option(2, 1),),
+            orders=(),
+        ))
+        self.repository.replace(snapshot(orders=()))
+
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            instrument = connection.execute(
+                "SELECT contract_id FROM instruments WHERE contract_id = 2"
+            ).fetchone()
+
+        self.assertIsNone(instrument)
+
+    def test_zero_quantity_option_with_open_order_is_retained_until_order_closes(self):
+        self.repository.replace(snapshot(
+            instruments=(option(2, 1),),
+            orders=(open_order(1002, 2),),
+        ))
+        self.repository.replace(snapshot(
+            instruments=(option(2, 1),),
+            orders=(open_order(1002, 2),),
+        ))
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            retained = connection.execute(
+                "SELECT contract_id FROM instruments WHERE contract_id = 2"
+            ).fetchone()
+        self.assertIsNotNone(retained)
+
+        self.repository.replace(snapshot(orders=()))
+
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            deleted = connection.execute(
+                "SELECT contract_id FROM instruments WHERE contract_id = 2"
+            ).fetchone()
+        self.assertIsNone(deleted)
+
+    def test_zero_quantity_option_is_retained_when_order_refresh_fails(self):
+        self.repository.replace(snapshot(
+            instruments=(option(2, 1),),
+            orders=(open_order(1002, 2),),
+        ))
+        self.repository.replace(snapshot(
+            instruments=(option(2, 1),),
+            orders=None,
+        ))
+
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            retained = connection.execute(
+                "SELECT contract_id FROM instruments WHERE contract_id = 2"
+            ).fetchone()
+        self.assertIsNotNone(retained)
+
+    def test_zero_quantity_option_with_assessment_is_retained(self):
+        self.repository.replace(snapshot(
+            position(2, "1"),
+            instruments=(option(2, 1),),
+            orders=(),
+        ))
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            connection.execute(
+                "INSERT INTO instrument_assessments (contract_id, remarks) "
+                "VALUES (2, 'Keep this assessment')"
+            )
+            connection.commit()
+
+        self.repository.replace(snapshot(
+            position(2, "0"),
+            instruments=(option(2, 1),),
+            orders=(),
+        ))
+
+        with closing(sqlite3.connect(self.repository.path)) as connection:
+            retained = connection.execute(
+                "SELECT contract_id FROM instruments WHERE contract_id = 2"
+            ).fetchone()
+            assessment = connection.execute(
+                "SELECT remarks FROM instrument_assessments WHERE contract_id = 2"
+            ).fetchone()
+        self.assertIsNotNone(retained)
+        self.assertEqual(assessment, ("Keep this assessment",))
+
     def test_isin_is_saved_to_instruments_and_missing_refresh_does_not_erase_it(self):
         with_isin = snapshot(
             position(),
