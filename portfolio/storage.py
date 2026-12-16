@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -343,7 +343,7 @@ class SQLiteRepository:
                     for instrument in instruments
                     if instrument.contract_id == p.contract_id
                 ),
-                ("", "", "", "", Decimal("0")),
+                ("", "", "", "", Decimal(0)),
             ))
             return Snapshot(
                 metadata["account"],
@@ -506,7 +506,7 @@ class SQLiteRepository:
         earnings_date: str | None,
         remarks: str,
     ) -> None:
-        updated_at = datetime.now(timezone.utc).isoformat()
+        updated_at = datetime.now(UTC).isoformat()
         with self._connect() as connection:
             connection.execute("""
                 INSERT INTO instrument_assessments (
