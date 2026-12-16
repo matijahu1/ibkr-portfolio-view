@@ -49,7 +49,8 @@
 - **`web.py`**: Flask presentation layer and composition root. `GET` endpoints
   read persisted data only; refresh and assessment changes require `POST` with
   a valid session CSRF token. Instrument detail pages show stored IBKR metadata
-  and allow assessment fields to be edited. A read-only CSV download exports
+  and current position valuation fields, and allow assessment fields to be edited.
+  A read-only CSV download exports
   current stock positions joined with instrument metadata. An in-process lock
   rejects concurrent refresh requests (designed for a single local server process).
   The overview is led by `instruments`; it joins current positions and renders

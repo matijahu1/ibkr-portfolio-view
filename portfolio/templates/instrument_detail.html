@@ -17,8 +17,21 @@
         {% if instrument.expiry %} · {{ instrument.expiry }} · {{ instrument.right }} · Strike {{ instrument.strike }}{% endif %}
       </p>
       {% if instrument.current_quantity != 0 %}
-      <p class="status">Aktueller Bestand: {{ instrument.current_quantity }}</p>
+      <dl class="position-summary">
+        <div><dt>Bestand</dt><dd>{{ instrument.current_quantity|number }}</dd></div>
+        <div><dt>Einstandspreis / Stück</dt><dd>{{ instrument.average_cost|number }}</dd></div>
+        <div><dt>Letzter Kurs</dt><dd>{{ instrument.market_price|number }}</dd></div>
+        <div><dt>Positionswert</dt><dd>{{ instrument.market_value|number }}</dd></div>
+        <div><dt>Währung</dt><dd>{{ instrument.currency }}</dd></div>
+      </dl>
       {% else %}
+      <dl class="position-summary">
+        <div><dt>Bestand</dt><dd>0</dd></div>
+        <div><dt>Einstandspreis / Stück</dt><dd>—</dd></div>
+        <div><dt>Letzter Kurs</dt><dd>—</dd></div>
+        <div><dt>Positionswert</dt><dd>—</dd></div>
+        <div><dt>Währung</dt><dd>{{ instrument.currency }}</dd></div>
+      </dl>
       <p class="status">Nicht im aktuellen Bestand</p>
       {% endif %}
     </div>
@@ -120,7 +133,7 @@
     {% if option_positions %}
     <div class="table-container"><table>
       <caption>Optionen auf {{ instrument.name }} im aktuellen Bestand</caption>
-      <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Bestand</th><th scope="col">Einstand je Einheit</th><th scope="col">IBKR-Bewertungskurs</th><th scope="col">Positionswert</th><th scope="col">Währung</th></tr></thead>
+      <thead><tr><th scope="col">Unternehmen / Symbol</th><th scope="col">Instrument</th><th scope="col">Bestand</th><th scope="col">Einstandspreis / Stück</th><th scope="col">Letzter Kurs</th><th scope="col">Positionswert</th><th scope="col">Währung</th></tr></thead>
       <tbody>{% for option in option_positions %}<tr>
         {{ instrument_cells(option) }}
         {{ position_cells(option) }}

@@ -450,6 +450,7 @@ class SQLiteRepository:
         with self._connect() as connection:
             row = connection.execute("""
                 SELECT instruments.*, COALESCE(positions.quantity, '0') AS current_quantity,
+                       positions.average_cost, positions.market_price, positions.market_value,
                        instrument_assessments.my_assessment_and_forecast,
                        instrument_assessments.most_reliable_metric,
                        instrument_assessments.my_kxv_reported_earnings_buy,
@@ -476,6 +477,10 @@ class SQLiteRepository:
                 return None
             instrument = dict(row)
             instrument["current_quantity"] = Decimal(instrument["current_quantity"])
+            for field in ("average_cost", "market_price", "market_value"):
+                instrument[field] = (
+                    Decimal(instrument[field]) if instrument[field] is not None else None
+                )
             instrument["strike"] = Decimal(instrument["strike"])
             instrument["multiplier"] = Decimal(instrument["multiplier"])
             return instrument
