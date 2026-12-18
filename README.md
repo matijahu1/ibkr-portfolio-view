@@ -14,9 +14,10 @@ geändert.
   wurden. Sie erscheinen im eigenen Reiter *„Offene Orders“* mit Richtung,
   Menge, Ordertyp, Limit- und Stopppreis, Gültigkeit und Status. Die Ansicht ist
   rein lesend.
-* **Historische Instrumente:** Alle bekannten Wertpapiere – auch bereits
-  verkaufte Positionen – bleiben in der Übersicht erhalten und verlinkt.
-  Aktuell nicht gehaltene Titel werden mit einem Bestand von `0` geführt.
+* **Historische Instrumente:** Aktien bleiben auch nach dem Verkauf in der
+  Übersicht erhalten und werden mit einem Bestand von `0` geführt. Optionen
+  mit Bestand `0` werden beim nächsten erfolgreichen Update entfernt, sofern
+  keine offene Order oder gespeicherte Bewertung auf sie verweist.
 * **Detailansichten & Notizen:** Ein Klick auf ein Instrument öffnet eine
   Detailseite, auf der sich eigene Bewertungen, Prognosen, Kennzahlen und
   Freitext-Notizen dauerhaft speichern lassen. Bei Aktien zeigt die Detailseite
@@ -182,6 +183,10 @@ Der Flask-Entwicklungsserver ist für diese lokale erste Version vorgesehen.
   vorherigen Stand. Ein Hinweis zeigt dann beide Zeitpunkte an.
 - Instrumente, die nur in einer offenen Order vorkommen, werden in die Liste der
   bekannten Instrumente aufgenommen und erscheinen unter *Bestände* mit Bestand `0`.
+- Optionen mit Bestand `0` werden nach einem erfolgreichen Update entfernt,
+  wenn weder eine offene Order noch eine gespeicherte Bewertung auf sie verweist.
+  Bei einem fehlgeschlagenen Orderabruf bleiben die zuvor gespeicherten Orders
+  und die von ihnen referenzierten Optionen erhalten.
 - Kombi-Orders (z. B. Options-Spreads) werden nicht angezeigt; ihre Anzahl wird
   als Hinweis genannt. Orders anderer Konten werden ignoriert.
 - Unbelegte oder mit `0` gemeldete Limit- und Stopppreise erscheinen als „—“.
