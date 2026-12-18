@@ -100,12 +100,40 @@ class SnapshotTests(unittest.TestCase):
         self.repository.replace(previous)
 
         class BrokenSource:
-            def fetch(self):
+            def fetch(self, known_stock_ids=frozenset()):
                 raise ConnectionError("Disconnected")
 
         with self.assertRaises(ConnectionError):
             RefreshService(BrokenSource(), self.repository).refresh()
         self.assertEqual(self.repository.load(), previous)
+
+    def test_refresh_passes_saved_stock_contract_ids_to_source(self):
+        self.repository.replace(snapshot(
+            instruments=(
+                instrument(),
+                option(2, 1),
+                instrument(3, name="Microsoft", symbol="MSFT"),
+            ),
+        ))
+
+        class Source:
+            known_stock_ids = None
+
+            def fetch(self, known_stock_ids=frozenset()):
+                self.known_stock_ids = known_stock_ids
+                return snapshot()
+
+        source = Source()
+        RefreshService(source, self.repository).refresh()
+
+        self.assertEqual(source.known_stock_ids, frozenset({1, 3}))
+
+    def test_stock_contract_ids_exclude_options(self):
+        self.repository.replace(snapshot(
+            instruments=(instrument(), option(2, 1)),
+        ))
+
+        self.assertEqual(self.repository.list_stock_contract_ids(), frozenset({1}))
 
     def test_duplicate_contract_rolls_back_entire_import(self):
         previous = snapshot(position())

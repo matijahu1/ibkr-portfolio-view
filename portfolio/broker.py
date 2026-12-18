@@ -54,10 +54,14 @@ class IBPositionSource:
     def __init__(self, settings: BrokerSettings):
         self.settings = settings
 
-    def fetch(self) -> Snapshot:
-        return asyncio.run(self._fetch())
+    def fetch(
+        self, known_stock_contract_ids: frozenset[int] = frozenset()
+    ) -> Snapshot:
+        return asyncio.run(self._fetch(known_stock_contract_ids))
 
-    async def _fetch(self) -> Snapshot:
+    async def _fetch(
+        self, known_stock_contract_ids: frozenset[int]
+    ) -> Snapshot:
         from ib_async import IB, StartupFetch
 
         ib = IB()
@@ -73,6 +77,10 @@ class IBPositionSource:
             account = accounts[0]
             instruments: dict[int, Instrument] = {}
             positions = await self._fetch_positions(ib, account, instruments)
+            self._ensure_connected(ib)
+            await self._fetch_missing_underlyings(
+                ib, positions, instruments, known_stock_contract_ids
+            )
             self._ensure_connected(ib)
             open_orders = await self._fetch_open_orders_or_none(ib, account, instruments)
             fetched_at = datetime.now(timezone.utc).isoformat()
@@ -109,6 +117,44 @@ class IBPositionSource:
                 market_value=decimal_value(valuation.marketValue) if valuation else None,
             ))
         return tuple(result)
+
+    async def _fetch_missing_underlyings(
+        self,
+        ib,
+        positions: tuple[Position, ...],
+        instruments: dict[int, Instrument],
+        known_stock_contract_ids: frozenset[int],
+    ) -> None:
+        from ib_async import Contract
+
+        options_by_underlying: dict[int, Instrument] = {}
+        for position in positions:
+            option = instruments[position.contract_id]
+            underlying_id = option.underlying_contract_id
+            if option.security_type != OPTION_SECURITY_TYPE or underlying_id is None:
+                continue
+            if underlying_id in known_stock_contract_ids:
+                continue
+            existing = instruments.get(underlying_id)
+            if existing is not None:
+                if existing.security_type != "STK":
+                    raise ValueError(
+                        f"Underlying contract {underlying_id} is not a stock."
+                    )
+                continue
+            options_by_underlying.setdefault(underlying_id, option)
+
+        for underlying_id, option in sorted(options_by_underlying.items()):
+            contract = Contract(
+                conId=underlying_id,
+                secType="STK",
+                symbol=option.symbol,
+                exchange="SMART",
+                currency=option.currency,
+            )
+            await self._instrument(
+                ib, contract, instruments, require_details=True
+            )
 
     async def _fetch_open_orders_or_none(
         self, ib, account: str, instruments: dict[int, Instrument]
@@ -166,13 +212,18 @@ class IBPositionSource:
         )
 
     async def _instrument(self, ib, contract,
-                          instruments: dict[int, Instrument]) -> Instrument:
+                          instruments: dict[int, Instrument], *,
+                          require_details: bool = False) -> Instrument:
         """Request contract details once per contract and cache the result."""
         if contract.conId in instruments:
             return instruments[contract.conId]
         details = await asyncio.wait_for(
             ib.reqContractDetailsAsync(contract), self.settings.timeout)
         contract_details = details[0] if details else None
+        if require_details and contract_details is None:
+            raise LookupError(
+                f"IBKR returned no details for underlying contract {contract.conId}."
+            )
         name = contract_details.longName if contract_details else contract.symbol
         multiplier = decimal_value(contract.multiplier or 1)
         if multiplier <= 0:

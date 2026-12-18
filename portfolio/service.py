@@ -7,12 +7,15 @@ from .domain import Snapshot
 
 
 class PositionSource(Protocol):
-    def fetch(self) -> Snapshot: ...
+    def fetch(
+        self, known_stock_contract_ids: frozenset[int] = frozenset()
+    ) -> Snapshot: ...
 
 
 class SnapshotRepository(Protocol):
     def replace(self, snapshot: Snapshot) -> None: ...
     def load(self) -> Snapshot | None: ...
+    def list_stock_contract_ids(self) -> frozenset[int]: ...
 
 
 class RefreshService:
@@ -25,6 +28,9 @@ class RefreshService:
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("A refresh is already running.")
         try:
-            self.repository.replace(self.source.fetch())
+            known_stock_contract_ids = self.repository.list_stock_contract_ids()
+            self.repository.replace(
+                self.source.fetch(known_stock_contract_ids)
+            )
         finally:
             self._lock.release()
