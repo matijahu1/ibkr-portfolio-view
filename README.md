@@ -26,7 +26,9 @@ geändert.
 * **CSV-Export für Aktienfinder:** Über die Funktion *„Aktien exportieren“*
   lässt sich der aktuelle Aktienbestand (Menge, Währung, Name, Symbol und
   ISIN) als CSV-Datei herunterladen und direkt im Aktienfinder als Depot
-  importieren.
+  importieren. *„Aktien mit Optionen exportieren“* lädt die Aktien hinter den
+  aktuell gehaltenen Optionen in `options.csv` herunter. Die Exportmenge ist
+  dabei immer `1`; der echte Aktienbestand wird dadurch nicht verändert.
 
 ## Hintergrund & Motivation
 

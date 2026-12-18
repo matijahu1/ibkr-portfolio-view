@@ -85,6 +85,25 @@ def _csv_text_cell(value: str | None) -> str:
     return value
 
 
+def _csv_download(rows: list[dict], filename: str) -> Response:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(("quantity", "currency", "name", "symbol", "isin"))
+    for row in rows:
+        writer.writerow((
+            row["quantity"],
+            _csv_text_cell(row["currency"]),
+            _csv_text_cell(row["name"]),
+            _csv_text_cell(row["symbol"]),
+            _csv_text_cell(row["isin"]),
+        ))
+    return Response(
+        output.getvalue(),
+        content_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 def create_app(database_path: Path | None = None, source=None) -> Flask:
     app = Flask(__name__)
     app.secret_key = secrets.token_bytes(32)
@@ -183,21 +202,14 @@ def create_app(database_path: Path | None = None, source=None) -> Flask:
 
     @app.get("/export/stocks.csv")
     def export_stocks():
-        output = io.StringIO(newline="")
-        writer = csv.writer(output, lineterminator="\r\n")
-        writer.writerow(("quantity", "currency", "name", "symbol", "isin"))
-        for row in repository.list_stock_positions_for_export():
-            writer.writerow((
-                row["quantity"],
-                _csv_text_cell(row["currency"]),
-                _csv_text_cell(row["name"]),
-                _csv_text_cell(row["symbol"]),
-                _csv_text_cell(row["isin"]),
-            ))
-        return Response(
-            output.getvalue(),
-            content_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="aktien.csv"'},
+        return _csv_download(
+            repository.list_stock_positions_for_export(), "aktien.csv"
+        )
+
+    @app.get("/export/options.csv")
+    def export_options():
+        return _csv_download(
+            repository.list_option_underlyings_for_export(), "options.csv"
         )
 
     @app.route("/instruments/<int:contract_id>", methods=["GET", "POST"])

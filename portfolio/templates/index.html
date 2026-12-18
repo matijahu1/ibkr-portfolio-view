@@ -10,6 +10,7 @@
             <button type="button" data-filter="OPT" aria-pressed="false">Nur Optionen</button>
         </div>
         <a class="button" href="{{ url_for('export_stocks') }}">Aktien exportieren</a>
+        <a class="button" href="{{ url_for('export_options') }}">Aktien mit Optionen exportieren</a>
     </div>
     {% if instruments %}
     <div class="table-container"><table>

@@ -87,7 +87,53 @@ class BrokerTests(unittest.TestCase):
         self.assertEqual(instrument.currency, "USD")
         self.assertEqual(instrument.name, "Apple Inc.")
         self.assertEqual(instrument.isin, "US0378331005")
+        underlying = next(
+            item for item in result.instruments if item.contract_id == 265598
+        )
+        self.assertEqual(underlying.security_type, "STK")
+        self.assertEqual(underlying.symbol, "AAPL")
+        self.assertEqual(underlying.name, "Apple Inc.")
+        self.assertEqual(underlying.isin, "US0378331005")
+        self.assertEqual(sorted(fake.detail_requests), [42, 265598])
         self.assertTrue(fake.disconnected)
+
+    def test_multiple_option_positions_resolve_the_same_underlying_once(self):
+        fake = FakeIB()
+        second_option = NS(
+            conId=43,
+            symbol="AAPL",
+            secType="OPT",
+            currency="USD",
+            multiplier="100",
+            lastTradeDateOrContractMonth="20270115",
+            right="C",
+            strike=200,
+        )
+        fake.positions = lambda account: [
+            NS(contract=fake.contract, position=-2, avgCost=350),
+            NS(contract=second_option, position=1, avgCost=200),
+        ]
+        fake.portfolio = lambda account: []
+
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch()
+
+        self.assertEqual(sorted(fake.detail_requests), [42, 43, 265598])
+        self.assertEqual(
+            sum(item.contract_id == 265598 for item in result.instruments), 1
+        )
+
+    def test_known_option_underlying_does_not_trigger_an_extra_details_request(self):
+        fake = FakeIB()
+        with patch("ib_async.IB", return_value=fake):
+            result = IBPositionSource(BrokerSettings()).fetch(
+                frozenset({fake.under_con_id})
+            )
+
+        self.assertEqual(fake.detail_requests, [42])
+        self.assertNotIn(
+            fake.under_con_id, {item.contract_id for item in result.instruments}
+        )
 
     def test_missing_isin_is_supported(self):
         fake = FakeIB()
@@ -118,6 +164,7 @@ class BrokerTests(unittest.TestCase):
         with patch("ib_async.IB", return_value=fake):
             result = IBPositionSource(BrokerSettings()).fetch()
         self.assertIsNone(result.instruments[0].underlying_contract_id)
+        self.assertEqual(fake.detail_requests, [42])
 
     def test_incomplete_fetch_fails_and_disconnects(self):
         fake = FakeIB()
@@ -170,10 +217,10 @@ class BrokerTests(unittest.TestCase):
                          ("GTD", "20261231 23:59:59 US/Eastern", "PreSubmitted"))
         self.assertEqual([p.contract_id for p in result.positions], [42])
         instruments = {i.contract_id: i for i in result.instruments}
-        self.assertEqual(sorted(instruments), [7, 42])
+        self.assertEqual(sorted(instruments), [7, 42, 265598])
         self.assertEqual(instruments[7].name, "MSFT Corp.")
         self.assertEqual(instruments[7].multiplier, 1)
-        self.assertEqual(sorted(fake.detail_requests), [7, 42])
+        self.assertEqual(sorted(fake.detail_requests), [7, 42, 265598])
         self.assertTrue(fake.disconnected)
 
     def test_combo_and_foreign_account_orders_are_skipped(self):
@@ -186,7 +233,9 @@ class BrokerTests(unittest.TestCase):
             result = IBPositionSource(BrokerSettings()).fetch()
         self.assertEqual(result.open_orders.orders, ())
         self.assertEqual(result.open_orders.skipped_combo_orders, 1)
-        self.assertEqual([i.contract_id for i in result.instruments], [42])
+        self.assertEqual(
+            [i.contract_id for i in result.instruments], [42, 265598]
+        )
 
     def test_failed_order_fetch_keeps_complete_positions(self):
         fake = FakeIB()
@@ -196,7 +245,9 @@ class BrokerTests(unittest.TestCase):
             result = IBPositionSource(BrokerSettings()).fetch()
         self.assertIsNone(result.open_orders)
         self.assertEqual([p.contract_id for p in result.positions], [42])
-        self.assertEqual([i.contract_id for i in result.instruments], [42])
+        self.assertEqual(
+            [i.contract_id for i in result.instruments], [42, 265598]
+        )
         self.assertTrue(fake.disconnected)
 
     def test_failed_order_instrument_details_do_not_add_partial_orders(self):
@@ -214,7 +265,9 @@ class BrokerTests(unittest.TestCase):
                 self.assertLogs("portfolio.broker", level="ERROR"):
             result = IBPositionSource(BrokerSettings()).fetch()
         self.assertIsNone(result.open_orders)
-        self.assertEqual([i.contract_id for i in result.instruments], [42])
+        self.assertEqual(
+            [i.contract_id for i in result.instruments], [42, 265598]
+        )
 
     def test_client_zero_is_rejected(self):
         with self.assertRaises(ValueError):

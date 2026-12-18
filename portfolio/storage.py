@@ -477,6 +477,34 @@ class SQLiteRepository:
             """)
             return [dict(row) for row in rows]
 
+    def list_option_underlyings_for_export(self) -> list[dict]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT 1 AS quantity, stocks.currency, stocks.name,
+                       stocks.symbol, stocks.isin
+                FROM instruments AS stocks
+                WHERE stocks.security_type = 'STK'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM positions
+                      JOIN instruments AS options USING (contract_id)
+                      WHERE options.security_type = 'OPT'
+                        AND options.underlying_contract_id = stocks.contract_id
+                        AND CAST(positions.quantity AS NUMERIC) != 0
+                  )
+                ORDER BY lower(stocks.name), stocks.symbol
+            """)
+            return [dict(row) for row in rows]
+
+    def list_stock_contract_ids(self) -> frozenset[int]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT contract_id
+                FROM instruments
+                WHERE security_type = 'STK'
+            """)
+            return frozenset(row["contract_id"] for row in rows)
+
     def load_instrument(self, contract_id: int) -> dict | None:
         with self._connect() as connection:
             row = connection.execute("""

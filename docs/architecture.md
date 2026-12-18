@@ -9,14 +9,19 @@
   instrument (`None` for all other security types).
   `Snapshot.open_orders` is `None` when open orders could not be retrieved.
 - **`service.py`**: Coordinates the refresh use case via narrow source and
-  repository protocols without depending on IBKR or SQLite details.
+  repository protocols without depending on IBKR or SQLite details. Before a
+  refresh, it passes the IDs of stored stock instruments to the source so the
+  broker can avoid re-requesting known underlying stock metadata.
 - **`broker.py`**: Provides a synchronous entry point wrapping an isolated
   `asyncio` session via `ib_async`. Enforces read-only mode, positive client
   IDs, per-instrument request timeouts, and explicit synchronization checks.
   Reads optional ISIN identifiers from contract details. Always disconnects on
   exit, including on mapping or timeout errors. For options, the underlying
   contract ID is read from `underConId` in the contract details (`0` maps to
-  `None`). After positions are complete,
+  `None`). For each held option, it requests the underlying stock contract
+  details only if that stock ID is not already stored or present in the current
+  instrument set, and includes newly resolved stock metadata in the snapshot.
+  After positions are complete,
   reads open orders of all clients via `reqAllOpenOrders` (never
   `reqAutoOpenOrders`, so no orders are bound) within the same connection.
   Contract details are requested once per contract and also resolve
@@ -53,7 +58,10 @@
   a valid session CSRF token. Instrument detail pages show stored IBKR metadata
   and current position valuation fields, and allow assessment fields to be edited.
   A read-only CSV download exports
-  current stock positions joined with instrument metadata. An in-process lock
+  current stock positions joined with instrument metadata. A second CSV
+  download exports each distinct stock underlying a non-zero current option
+  position, with quantity `1` in the export only; it does not modify positions.
+  An in-process lock
   rejects concurrent refresh requests (designed for a single local server process).
   The overview is led by `instruments`; it joins current positions and renders
   a quantity of `0` for instruments without a position row.
@@ -70,8 +78,9 @@
 ```text
 Browser POST (CSRF-validated)
   → Refresh Service (in-process lock)
-  → IBKR Broker Adapter (isolated asyncio session, read-only)
+  → Existing stock contract IDs → IBKR Broker Adapter (isolated asyncio session, read-only)
   → Complete positions (all contract details resolved)
+  → Missing stock-underlying details for held options (if required)
   → Open orders (all clients; on failure: None, positions continue)
   → SQLite Atomic Transaction (upsert instruments, replace positions,
     replace open orders if retrieved, remove unheld options without references)
@@ -83,7 +92,8 @@ Overview link → Instrument detail (persisted instrument and assessment)
 Stock detail → option positions (instruments.underlying_contract_id)
   + open orders on the stock and its options (persisted data only)
 
-Overview export link → CSV of current STK positions and instrument fields
+Overview export links → CSV of current STK positions, or unique stock
+underlyings of current OPT positions (dummy quantity `1` in that CSV only)
 
 Open orders tab → GET /orders (persisted open orders and instruments)
 ```
@@ -139,6 +149,8 @@ by automated unit/integration tests covering:
 - Optional ISIN extraction from IBKR contract details and persistence in
   `instruments`
 - CSV export column order, STK filtering, and download response
+- Option-underlying CSV export deduplication, dummy quantity isolation, and
+  conditional underlying metadata lookup using stored stock IDs
 - Open-order mapping, unset prices, combo and foreign-account filtering,
   order-only instruments, single contract-detail request per contract, and
   partial failure keeping positions

@@ -26,7 +26,7 @@ class WebTests(unittest.TestCase):
 
     def test_single_refresh_button_updates_positions_and_open_orders(self):
         class Source:
-            def fetch(self):
+            def fetch(self, known_stock_ids=frozenset()):
                 return snapshot(
                     position(),
                     instruments=(instrument(), instrument(5, name="Microsoft", symbol="MSFT")),
@@ -54,7 +54,7 @@ class WebTests(unittest.TestCase):
 
     def test_refresh_redirect_ignores_unknown_targets(self):
         class Source:
-            def fetch(self):
+            def fetch(self, known_stock_ids=frozenset()):
                 return snapshot(position(), orders=())
 
         client, token = self.csrf_client(Source())
@@ -113,7 +113,7 @@ class WebTests(unittest.TestCase):
 
     def test_manual_refresh_persists_and_renders_positions(self):
         class Source:
-            def fetch(self):
+            def fetch(self, known_stock_ids=frozenset()):
                 return snapshot(position(quantity="-2"))
 
         client = create_app(self.path, Source()).test_client()
@@ -165,7 +165,7 @@ class WebTests(unittest.TestCase):
 
     def test_error_is_visible_and_old_snapshot_is_retained(self):
         class Source:
-            def fetch(self):
+            def fetch(self, known_stock_ids=frozenset()):
                 raise ConnectionError("Offline")
 
         repository = SQLiteRepository(self.path)
@@ -290,6 +290,58 @@ class WebTests(unittest.TestCase):
                 ["quantity", "currency", "name", "symbol", "isin"],
                 ["-2", "USD", "Apple, Inc.", "AAPL", "US0378331005"],
             ],
+        )
+
+    def test_options_export_uses_dummy_quantity_without_changing_positions(self):
+        repository = SQLiteRepository(self.path)
+        repository.replace(snapshot(
+            position(2, "-1"),
+            position(3, "2"),
+            position(4, "0"),
+            position(5, "0"),
+            position(6, "-4.5"),
+            position(7, "-2"),
+            orders=(open_order(1004, 4), open_order(1005, 5)),
+            instruments=(
+                instrument(name="Apple, Inc.", isin="US0378331005"),
+                option(2, 1, name="Apple Put", right="P"),
+                option(3, 1, name="Apple Call"),
+                option(4, 1, name="Closed Apple Option"),
+                instrument(9, name="Zero Quantity Underlying", symbol="ZERO"),
+                option(5, 9, name="Zero Quantity Option", symbol="ZERO"),
+                instrument(6, name="Microsoft", symbol="MSFT"),
+                option(7, 6, name="Microsoft Call", symbol="MSFT"),
+            ),
+        ))
+        client = create_app(self.path, object()).test_client()
+
+        overview = client.get("/")
+        response = client.get("/export/options.csv")
+        rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+
+        self.assertIn("Aktien mit Optionen exportieren", overview.text)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/csv")
+        self.assertEqual(
+            response.headers["Content-Disposition"],
+            'attachment; filename="options.csv"',
+        )
+        self.assertEqual(
+            rows,
+            [
+                ["quantity", "currency", "name", "symbol", "isin"],
+                ["1", "USD", "Apple, Inc.", "AAPL", "US0378331005"],
+                ["1", "USD", "Microsoft", "MSFT", ""],
+            ],
+        )
+        instruments = {
+            row["contract_id"]: row for row in repository.list_instruments()
+        }
+        self.assertEqual(instruments[1]["current_quantity"], Decimal("0"))
+        self.assertEqual(instruments[6]["current_quantity"], Decimal("-4.5"))
+        self.assertEqual(
+            {position.contract_id for position in repository.load().positions},
+            {2, 3, 4, 5, 6, 7},
         )
 
     def test_overview_filter_controls_mark_stock_and_option_rows(self):
