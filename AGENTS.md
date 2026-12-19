@@ -97,7 +97,7 @@ replaceable current-position snapshot.
     awkward English translations.
 - **UI and README Language:** Keep the user interface, `README.md`, and
   user-facing setup instructions in German.
-- **Scope Discipline:** Prefer small, targeted changes over speculative
+- **Scope Discipepline:** Prefer small, targeted changes over speculative
   abstractions.
 - **Testing (TDD):** For business rules and import behavior, write a focused
   failing test first, implement the minimal fix, and run the test suite. Stick
