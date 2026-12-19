@@ -10,10 +10,8 @@ geändert.
 * **Portfolio-Übersicht:** Liest den aktuellen Bestand aus Interactive
   Brokers ein und stellt Aktien sowie Optionen übersichtlich dar.
 * **Offene Orders:** Derselbe Klick auf *„Daten aktualisieren“* liest auch alle
-  offenen Orders des Kontos ein – auch solche, die direkt in TWS angelegt
-  wurden. Sie erscheinen im eigenen Reiter *„Offene Orders“* mit Richtung,
-  Menge, Ordertyp, Limit- und Stopppreis, Gültigkeit und Status. Die Ansicht ist
-  rein lesend.
+  offenen Orders des Kontos ein. Sie erscheinen im eigenen Reiter
+  *„Offene Orders“*. Die Ansicht ist rein lesend.
 * **Historische Instrumente:** Aktien bleiben auch nach dem Verkauf in der
   Übersicht erhalten und werden mit einem Bestand von `0` geführt. Optionen
   mit Bestand `0` werden beim nächsten erfolgreichen Update entfernt, sofern
@@ -132,6 +130,12 @@ python -m portfolio.web
 ```sh
 IB_PORT=7496 python -m portfolio.web
 ```
+
+Unter Windows kann die Anwendung alternativ per Doppelklick auf
+`start_portfolio.bat` gestartet werden. Die Datei setzt den Port auf `7496`,
+wechselt automatisch ins Projektverzeichnis und verwendet `venv`, falls diese
+virtuelle Umgebung vorhanden ist. Andernfalls wird `python` aus dem PATH
+verwendet. Python und die Projektabhängigkeiten müssen zuvor installiert sein.
 
 Dann im Browser **http://127.0.0.1:8000** öffnen und **Daten aktualisieren** drücken.
 Im vorhandenen `venv` geht der Start ohne Aktivierung mit:
